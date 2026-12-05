@@ -25,41 +25,46 @@ updated to match, and this list is the quick summary.
   Startup's public jobs page, and the Work at a Startup companies directory read with a session the user
   created by logging in manually (`python main.py yc-login`; no password stored). The logged-in page is
   never sent to Claude and never snapshotted.
-- **Eligibility:** "Remote (Asia)" (or Pakistan/APAC) wins over a generic US visa label. "US Citizenship/
+- **Eligibility:** "Remote (Asia)" (or your country/APAC) wins over a generic US visa label. "US Citizenship/
   Visa Not Required" is not a US requirement.
 - **Never pay to apply:** job-board apply buttons behind sign-up/pricing/checkout (e.g. We Work Remotely)
   are detected at the liveness check; those jobs go to manual review, never to a kit. WWR jobs use the
   company's own link from the listing when there is one.
-- **Digest:** an HTML email sent to myself each run: actions, changes and problems first, then the full
+- **Digest:** an HTML email sent to your own address each run: actions, changes and problems first, then the full
   report (every uncertain job, the shortlist and other scored jobs with fit, reason and evidence, rejected
   drafts with why, ineligible counts, Claude usage). `reports/<date>.md` is still written, only for labeling.
 - **Sheets:** friendly status labels, styled clickable links, a styled layout re-applied every run,
   LinkedIn status `closed`, and an `Archive` tab that finished rows move to automatically.
 - **Public repo:** the repo is public, so this spec, the prompts, config and tests use fake profile data
   only. The real profile, resume file name and contact details live in the gitignored `candidate/profile.yaml`.
-- **Tailored resumes:** plain-marker templates built from my `.tex` files (no Jinja: not in the library list).
+- **Tailored resumes:** plain-marker templates built from your own `.tex` files (no Jinja: not in the library list).
 - **Cold emails:** open on a short phrase copied from the listing (the hook), plain facts, one honest
   location line when the role isn't worldwide, and never any cost, savings, payroll or benefits talk
   (all checked in code). The price-mention A/B test is retired.
+- **Generic, not one person's tool:** where the candidate lives is profile data, not code. `country`
+  and `utc_offset_hours` are required profile fields: drafts and the stretch checks say "based in
+  <country>", the local day (caps, logs, reports, digests, the run guard) uses the offset, and
+  eligibility adds the country and "UTC+<offset>" to `eligibility.home_region_ok` (plus optional
+  `home_region_patterns`). The shipped config and fake example profile target a candidate in Pakistan.
 - **Run timing:** the next run is due 24 h after the last successful one started
-  (`schedule.min_hours_between_runs`), instead of the first trigger after Karachi midnight.
+  (`schedule.min_hours_between_runs`), instead of the first trigger after local midnight.
 - **Logging and alerts:** one log line per run start, step, error and end in `logs/<date>.log`, pruned
   after 30 days. Crashes are recorded on the `runs` row; an expired Google or Claude login gets a phone
   push right away, any other crash on the last attempt of the day. An expired Google sign-in no longer
   just stops the run: the run opens a browser to sign in again (as setup-google does), pushes a note
   saying so, waits up to `google.reauth_timeout_seconds` (900) and carries on; only if that fails is the
   run recorded failed. A Claude CLI that is logged out before a run starts (the pre-run check) skips
-  the run and pushes "Claude CLI is logged out" once per Karachi day (`data/claude_login_alert.txt`);
+  the run and pushes "Claude CLI is logged out" once per local day (`data/claude_login_alert.txt`);
   passing problems such as no internet skip without a push.
 - **No AI co-author lines:** commits carry no `Co-Authored-By: Claude` trailer.
 
 ## 1. Goal
-A personal tool that finds fresh, remote-friendly software engineering jobs at startups, decides which ones I'm genuinely eligible for, picks the right stack-specific resume, and prepares either a Gmail draft (direct email) or an application brief (portal jobs). My daily input: about 10-15 minutes for review (digest + email drafts + LinkedIn), plus optional, time-boxed portal applications.
+A personal job-search agent for a software engineer based outside the US. It finds fresh, remote-friendly software engineering jobs at startups, decides which ones you are genuinely eligible for from where you live (`country` and `utc_offset_hours` in the profile), picks the right stack-specific resume, and prepares either a Gmail draft (direct email) or an application brief (portal jobs). Your daily input: about 10-15 minutes for review (digest + email drafts + LinkedIn), plus optional, time-boxed portal applications.
 
 ## 2. Hard Rules (never broken)
-- Based in Karachi: no job proceeds unless eligibility allows it. AI scores never override a hard ineligible rule.
+- Based outside the US (profile `country`): no job proceeds unless eligibility allows it. AI scores never override a hard ineligible rule.
 - No auto-sending, no auto-applying, no bot logins, no auto-clicking "Apply".
-- Daily volume sized to my time, set in `config.yaml`: default 6 email drafts, 2 portal kits, 3 LinkedIn requests (about 10-15 minutes of review plus ~15-20 minutes if I do both portal applications). Hard maximums: 10 email drafts, 5 portal kits. No separate cap for US pitch jobs.
+- Daily volume sized to your time, set in `config.yaml`: default 6 email drafts, 2 portal kits, 3 LinkedIn requests (about 10-15 minutes of review plus ~15-20 minutes if you do both portal applications). Hard maximums: 10 email drafts, 5 portal kits. No separate cap for US pitch jobs.
 - Never contact the same company twice. No follow-up emails.
 - Never claim skills, experience, or metrics that are not in the candidate profile.
 - Never answer work-authorization questions untruthfully.
@@ -74,7 +79,7 @@ A personal tool that finds fresh, remote-friendly software engineering jobs at s
    -> [Keyword pre-match] -> [Claude call #1: score + pick resume] -> [Pydantic validate]
    -> [Shortlist top N] -> [Freshness check #2: liveness]
    -> [Claude call #2: draft emails / application briefs] -> [Pydantic validate]
-   -> [Gmail: create drafts]  +  [Daily digest emailed to myself]
+   -> [Gmail: create drafts]  +  [Daily digest emailed to yourself]
    -> [Me: review + send]
    -> [Next run: reconcile sent drafts, freshness check #3 on unsent drafts]
 All state in SQLite.
@@ -83,10 +88,10 @@ All state in SQLite.
 ## 4. Tech Stack
 - Python 3.11+, SQLite
 - Claude Code CLI (`claude -p`), logged in with Claude Pro
-- Gmail API: `gmail.compose` (drafts, and sending the daily digest to myself only) + `gmail.metadata` (detect sent/replies, headers only)
+- Gmail API: `gmail.compose` (drafts, and sending the daily digest to your own address only) + `gmail.metadata` (detect sent/replies, headers only)
 - Google Sheets API + `drive.file` scope: portal-application tracker (only files the tool creates)
 - Scheduler: runs on the first laptop login/unlock/wake of each day (see section 19a); no fixed clock time
-- Phone notifications: ntfy (HTTP POST to a private topic; ntfy app on my phone)
+- Phone notifications: ntfy (HTTP POST to a private topic; ntfy app on your phone)
 - Libraries: `requests`, `feedparser`, `playwright`, `beautifulsoup4`, `pydantic`, `google-api-python-client`, `google-auth-oauthlib`, `pyyaml`, `python-dotenv`, `pytest`
 - LaTeX compiler: Tectonic (tailored resumes)
 - Not used: LangChain, vector DBs, multi-agent frameworks
@@ -132,7 +137,7 @@ job-agent/
 ├── outputs/
 │   ├── gmail_client.py        # auth, drafts, metadata reads
 │   ├── drafts.py              # idempotent draft creation
-│   ├── digest.py              # daily digest (HTML email to myself + local .md report)
+│   ├── digest.py              # daily digest (HTML email to yourself + local .md report)
 │   ├── notify.py              # ntfy push notifications
 │   └── sheets_tracker.py      # Google Sheets tracker: create, read, sync, append
 ├── prompts/
@@ -158,10 +163,13 @@ Gmail/Sheets stage), `pipeline/schedule.py` (24-hour run guard), `outputs/stats.
 `data/yc_browser_profile/` (YC session, gitignored).
 
 ## 6. Candidate Profile (source of truth)
-`candidate/profile.yaml` (gitignored) — every claim the tool may make must exist here. It is filled from my real resume and stays on my machine only: real names, employers, projects, metrics and contact details never go in this spec or the repo. The repo ships `candidate/profile.example.yaml` with fake data; the shape below uses the same fake data.
+`candidate/profile.yaml` (gitignored) — every claim the tool may make must exist here. It is filled from your real resume and stays on your machine only: real names, employers, projects, metrics and contact details never go in this spec or the repo. The repo ships `candidate/profile.example.yaml` with fake data; the shape below uses the same fake data.
 ```yaml
 name: Alex Example
 location: Lahore, Pakistan (PKT, UTC+5)
+country: Pakistan                             # required: where you live; drafts state it, eligibility keys off it
+utc_offset_hours: 5                           # required: your local day for caps, logs, reports, digests
+home_region_patterns: ['\bpkt\b']              # optional: extra eligibility patterns for where you are
 resume_filename: Alex_Example_Resume.pdf      # optional: attached PDF name (default: outreach.attachment_filename)
 availability:
   arrangement: [contractor, B2B]            # truthful options only
@@ -173,9 +181,9 @@ answer_bank:                                  # reused for portal forms (copy-pa
   phone: "..."
   years_experience: 3
   notice_period: "..."
-  expected_rate: "..."                        # contractor rate, my choice
+  expected_rate: "..."                        # contractor rate, your choice
   work_authorization: "Based in Pakistan; available as a B2B contractor. Not authorized to work in the US."
-  why_startup: "..."                          # my own words, reused as a base
+  why_startup: "..."                          # your own words, reused as a base
 
 experience:                                   # shared facts, used by every resume
   - company: Example Software House
@@ -206,7 +214,7 @@ skills:
   production: [python, typescript, javascript, sql, vue.js, react, django, django-rest-framework, postgresql, redis, claude-code]
   projects: [fastapi, next.js, pgvector, rag]
   other: [aws, docker]
-  # other = skills I can defend in an interview but with no project fact written above yet.
+  # other = skills you can defend in an interview but with no project fact written above yet.
   # The tool may list them as skills when a job asks for them, but must not invent
   # project stories or metrics for them.
 
@@ -234,7 +242,7 @@ resumes:
 Rules:
 - Every claim in an email, kit, or LinkedIn note must trace to a `facts` line or a `production`/`projects` skill.
 - `other` skills may be mentioned as skills when the job needs them, never with invented project details or numbers.
-- Work projects are described as client work at my employer, never as my own product.
+- Work projects are described as client work at your employer, never as your own product.
 - Metrics appear only if written in `facts`.
 - Resume choice: forward deployed / customer-facing engineering roles -> `fde`; full-stack roles -> `fullstack`; clearly frontend-only or backend-only roles -> the matching stack resume once it exists. Any key without a PDF falls back to `fullstack`.
 - For `fde` emails, lead with the profile's client-facing facts (embedded with a client team, US hours, live debugging, feature calls).
@@ -265,21 +273,21 @@ Rules:
   - LinkedIn pitch (stretch jobs routed to Network, marked `is_pitch`): `to_connect`, `requested`, `connected`, `closed`
 - Unblocked only when every outreach for that company ended without contact: email `discarded`/`expired`/`draft_failed`, portal `discarded`/`expired`, network `skipped`.
 - `companies_contacted` is written when contact actually happens: email confirmed sent, portal marked `applied`, or a LinkedIn pitch marked `requested`.
-- A second role at a blocked company is kept in the database (status `suppressed_company`) and listed in the digest, so I can choose to mention it in my existing conversation.
+- A second role at a blocked company is kept in the database (status `suppressed_company`) and listed in the digest, so you can choose to mention it in your existing conversation.
 - Checked in one SQLite transaction together with creating the outreach row, so two jobs from the same company in one run can't both pass.
 
 ## 7a. YC Startup Jobs — Zero-Cost Scraper with Claude Repair (Phase 3)
-Goal: zero cost. Normal runs use no Claude at all. Claude (on my Pro plan) is used only when the scraper breaks, to repair it.
+Goal: zero cost. Normal runs use no Claude at all. Claude (on your Pro plan) is used only when the scraper breaks, to repair it.
 
 **Normal run (no Claude)**
 - `yc_scraper.py` uses Playwright (headless browser, no AI) to load three results pages, each with its own rules, health history and repair:
   1. `yc_board`: ycombinator.com's public remote software-engineering board (listings carry their posting age).
   2. `waas_jobs`: Work at a Startup's public jobs page (engineering, remote only). It has no dates, so the posting date and founders come from the company's public YC page (cached a week); stale jobs skip their job page.
-  3. `waas_companies`: the Work at a Startup companies directory, newest first, read with my saved session. Only remote engineering jobs are kept, and only company/job fields (nothing from my account). A job updated over 14 days ago is stale; otherwise its date comes from the public YC company page.
+  3. `waas_companies`: the Work at a Startup companies directory, newest first, read with your saved session. Only remote engineering jobs are kept, and only company/job fields (nothing from your account). A job updated over 14 days ago is stale; otherwise its date comes from the public YC company page.
 - Listings are extracted with CSS selectors stored in `config/yc_selectors.yaml` (data, not code).
 - Stops at the first listing already in the database, so only new jobs are read.
 - Detail pages fetched by `detail_fetch.py` (plain Python, 1 request every 2-3 seconds, cached).
-- Login: I log in myself once (`python main.py yc-login`); only the session cookie is kept (`data/yc_browser_profile`, gitignored). The tool never stores or types a password. An expired session shows in the digest and a phone push ("run yc-login"); the logged-in page is never auto-repaired, never snapshotted and never sent to Claude.
+- Login: you log in yourself once (`python main.py yc-login`); only the session cookie is kept (`data/yc_browser_profile`, gitignored). The tool never stores or types a password. An expired session shows in the digest and a phone push ("run yc-login"); the logged-in page is never auto-repaired, never snapshotted and never sent to Claude.
 - Runs daily as part of the normal first-open-of-the-day run (section 19a). It costs no Claude usage, and applying early to fresh YC listings improves the odds of a reply.
 - Polite load: each results page once per day, plus detail pages only for listings not already in the database. A job seen on two pages is read once.
 - For each new YC company, also open its public YC company page once to save founders' names, titles, and LinkedIn links for the `Network` tab (cached; never re-fetched for known companies).
@@ -303,7 +311,7 @@ Result: `healthy` -> continue. `broken` -> skip YC this run (other sources still
    - The new selectors are tested against the saved snapshot. Accepted only if all health checks pass and at least 5 listings extract cleanly.
    - Accepted: old selectors backed up to `config/yc_selectors.<date>.bak.yaml`, new ones saved, change logged and shown in the digest.
    - Rejected: old selectors kept, nothing changes.
-3. If the automatic repair fails: ntfy push "YC scraper needs a manual fix" + note in the digest. I open a separate interactive Claude Code session and run the ready-made prompt in `prompts/yc_manual_fix.md` against the saved snapshot. Done when `pytest tests/test_yc_scraper.py` passes.
+3. If the automatic repair fails: ntfy push "YC scraper needs a manual fix" + note in the digest. You open a separate interactive Claude Code session and run the ready-made prompt in `prompts/yc_manual_fix.md` against the saved snapshot. Done when `pytest tests/test_yc_scraper.py` passes.
 4. If both fail for 14 days: YC is disabled automatically (`YC_ENABLED=false`) and noted in the digest. The rest of the pipeline is unaffected.
 
 **Safety**
@@ -341,7 +349,7 @@ Result: `healthy` -> continue. `broken` -> skip YC this run (other sources still
 ## 9. Eligibility Gate (deterministic, before any AI)
 Output: `eligible`, `stretch` (US-focused; pitched as a contractor alternative), `uncertain`, or `ineligible`, plus a reason code.
 
-Context: most startup roles ask for US-based or US-authorized candidates. Pitching myself as a contractor alternative to those roles is a main channel, not a side experiment. The listing's requirement is acknowledged honestly in every email; whether a contractor arrangement can work is the founder's call.
+Context: most startup roles ask for US-based or US-authorized candidates. Pitching yourself as a contractor alternative to those roles is a main channel, not a side experiment. The listing's requirement is acknowledged honestly in every email; whether a contractor arrangement can work is the founder's call.
 
 **Ineligible (hard stop)**
 - Legal / regulated: "security clearance", "US citizens only" tied to government, defense, ITAR / export control, or federal contracts
@@ -349,22 +357,22 @@ Context: most startup roles ask for US-based or US-authorized candidates. Pitchi
 - Large companies (team size > `stretch_max_team_size`, default 100, when known) with US work-authorization requirements: HR-run hiring, founders unlikely to read cold email
 - Location: onsite, hybrid, specific city required (unless relocation + sponsorship stated)
 - Travel: regular customer-site travel required ("travel 25%+", "on-site with customers", "frequent travel"). Occasional travel ("occasional", "a few times a year") is allowed and noted in the digest. Mostly relevant to forward deployed roles.
-- Region-locked remote that excludes Pakistan: "Remote (EU only)", "Remote - Canada", "UK only"
+- Region-locked remote that excludes your country: "Remote (EU only)", "Remote - Canada", "UK only"
 - Time zone: required overlap that exceeds `us_overlap_hours`
 - Stale or closed (from freshness checks)
 - No application path (no URL and no contact)
 
 **Eligible**
 - "Remote - worldwide", "anywhere", "global", "work from anywhere"
-- Explicitly includes Pakistan / South Asia / APAC / "Asia time zones"
+- Explicitly includes your country, your UTC offset, or a region in `home_region_ok` (shipped defaults: South Asia / APAC / "Asia time zones")
 - "Contractors welcome" / "B2B" / pays via Deel, Remote, Oyster with worldwide coverage
-- An explicit Asia/Pakistan/APAC location (e.g. "Remote (Asia)") wins over a generic US visa label on the same listing; "US Citizenship/Visa Not Required" is not a US requirement
+- An explicit home-region location (your country, Asia, APAC, ...) (e.g. "Remote (Asia)") wins over a generic US visa label on the same listing; "US Citizenship/Visa Not Required" is not a US requirement
 
 **Stretch (US-focused, pitched as a contractor alternative)**
 Three sub-buckets, tracked separately:
 - `remote_us_stretch`: "Remote (US)", "US time zones", no explicit work-authorization requirement
 - `us_auth_stretch`: asks for US work authorization / US residence / green card / "US citizens", with no legal or regulated hard stop above
-- `explicit_us_only`: the listing explicitly says not to apply from outside the US ("do not apply if you are not located in the US"). Pitched only if `pitch_explicit_us_only: true` in `config.yaml` (default true, my choice); lowest priority within the daily cap; the email acknowledges the request directly and keeps the ask especially light
+- `explicit_us_only`: the listing explicitly says not to apply from outside the US ("do not apply if you are not located in the US"). Pitched only if `pitch_explicit_us_only: true` in `config.yaml` (default true); lowest priority within the daily cap; the email acknowledges the request directly and keeps the ask especially light
 
 They proceed if:
 - Team size <= `stretch_max_team_size` (default 100) when known; unknown size allowed for startups
@@ -372,10 +380,10 @@ They proceed if:
 - A direct contact exists: a recruiting/founder email in the listing, or a founder LinkedIn profile (YC page or company team page)
 
 How they are handled:
-- Never through the portal. The portal asks about work authorization; I never answer it untruthfully, and a truthful "no" is auto-rejected, so the portal is skipped
+- Never through the portal. The portal asks about work authorization; the tool never answers it untruthfully, and a truthful "no" is auto-rejected, so the portal is skipped
 - Route: founder/recruiting email -> email draft; no email but founder LinkedIn -> pitch via the `Network` tab (a plain connection request, then one message after they accept); neither -> ineligible `stretch_no_direct_contact`
-- Every message openly states I'm based in Pakistan, acknowledges what the listing asked for, and offers a B2B contractor alternative (value-first pitch, section 11). The decision is left to the founder; no pressure, no follow-up spam (one contact per company)
-- Reply rates tracked per sub-bucket and per role type. No automatic shut-off: if a sub-bucket has no positive replies after ~40 sent messages, the weekly digest flags it for me to decide
+- Every message openly states where you are based (profile `country`), acknowledges what the listing asked for, and offers a B2B contractor alternative (value-first pitch, section 11). The decision is left to the founder; no pressure, no follow-up spam (one contact per company)
+- Reply rates tracked per sub-bucket and per role type. No automatic shut-off: if a sub-bucket has no positive replies after ~40 sent messages, the weekly digest flags it for you to decide
 
 **Uncertain (manual review list in the digest)**
 - Just "Remote" with no region, unknown age, conflicting signals
@@ -477,7 +485,7 @@ class ScoreBatch(BaseModel):
 
 **Two outreach types**
 - `direct_email`: listing provides a recruiting email or founder contact -> Gmail draft with resume attached.
-- `application_brief`: portal-only listing -> application kit (see below). I submit manually.
+- `application_brief`: portal-only listing -> application kit (see below). You submit manually.
 
 **Routing: email draft or sheet? (decided by code, never by Claude)**
 Contact extraction (`pipeline/contacts.py`) parses the listing text and links before scoring:
@@ -503,12 +511,12 @@ Rules, in order:
 - Unit tests cover every row of the table above, plus obfuscated emails and ignored addresses.
 
 **Application kits (portal jobs) — tracked in Google Sheets**
-Many jobs only accept applications on their own site (Ashby, Greenhouse, Lever, Workable, custom forms). The tool never submits forms or clicks Apply; it prepares everything and tracks it in a Google Sheet I can use from laptop or phone.
+Many jobs only accept applications on their own site (Ashby, Greenhouse, Lever, Workable, custom forms). The tool never submits forms or clicks Apply; it prepares everything and tracks it in a Google Sheet you can use from laptop or phone.
 
 **Setup (first run)**
 - Same Google Cloud project and OAuth flow as Gmail; enable the Google Sheets API and Google Drive API.
-- Scope: `drive.file` only. The tool can access only files it created itself, not the rest of my Drive.
-- First run creates the spreadsheet "Job Tracker" and stores its ID in `.env` as `TRACKER_SHEET_ID`. It also uploads my 3 resume PDFs to a "Job Tracker Resumes" folder so they open from my phone.
+- Scope: `drive.file` only. The tool can access only files it created itself, not the rest of your Drive.
+- First run creates the spreadsheet "Job Tracker" and stores its ID in `.env` as `TRACKER_SHEET_ID`. It also uploads your resume PDFs to a "Job Tracker Resumes" folder so they open from your phone.
 
 **Tab 1: `Applications`**
 | Column | Filled by | Notes |
@@ -521,9 +529,9 @@ Many jobs only accept applications on their own site (Ashby, Greenhouse, Lever, 
 | Fit | tool | score 0-100 |
 | Why | tool | one-line reason |
 | Kit | tool | link to the matching row in the `Kits` tab |
-| Status | me | dropdown: Pending, Applied, Not interested (tool may set Expired) |
-| Notes | me | free text, never overwritten |
-| Outcome | me (optional) | dropdown: Replied, Interview, Rejected, Offer |
+| Status | you | dropdown: Pending, Applied, Not interested (tool may set Expired) |
+| Notes | you | free text, never overwritten |
+| Outcome | you (optional) | dropdown: Replied, Interview, Rejected, Offer |
 
 Formatting: header row frozen, `expired` rows greyed out, `applied` rows lightly highlighted (conditional formatting set up on creation).
 
@@ -531,8 +539,8 @@ Formatting: header row frozen, `expired` rows greyed out, `applied` rows lightly
 - ID, Company, Apply link, Cover note (3-5 lines, same truthfulness rules as emails), Form answers (custom questions when readable without logging in, e.g. Greenhouse, Lever, some Ashby boards; otherwise common ones like "Why us?"), Standard fields (from `answer_bank`).
 - Never suggests a false work-authorization answer. Stretch-bucket jobs never get kits (direct email only).
 
-**Sync each run (SQLite stays the source of truth; the sheet is my interface)**
-1. Read `Applications`. Copy my `Status`, `Notes`, `Outcome` into SQLite. Rows are matched by ID, never by row number (so sorting or filtering the sheet is safe).
+**Sync each run (SQLite stays the source of truth; the sheet is your interface)**
+1. Read `Applications`. Copy your `Status`, `Notes`, `Outcome` into SQLite. Rows are matched by ID, never by row number (so sorting or filtering the sheet is safe).
 2. `applied` marks the company as contacted; `discarded` frees it for future outreach.
 3. Append new kits with the append API (never overwrite existing rows); add matching `Kits` rows.
 4. `pending` rows older than 7 days, or whose job closed, get Status `expired` (only cells the tool owns are updated).
@@ -548,15 +556,15 @@ Formatting: header row frozen, `expired` rows greyed out, `applied` rows lightly
 - Default 2 new kits per day, hard maximum 5 (each takes 5-10 minutes to submit). Highest fit first; the rest wait in the queue while still fresh.
 
 **Tab 3: `Network` (LinkedIn connections to make)**
-For each job that reaches the email or sheet stage, the tool suggests 1-2 people to connect with on LinkedIn and what to say. I send every request myself.
+For each job that reaches the email or sheet stage, the tool suggests 1-2 people to connect with on LinkedIn and what to say. You send every request yourself.
 
 Where people come from (zero cost, in this order):
 1. YC company page: the YC scraper (section 7a) opens the company's public YC page once and saves founders' names, titles, and LinkedIn links. Cached per company.
 2. Company website About/Team page: plain request, keep only `linkedin.com/in/` links next to a name and title.
-3. Name with no profile link (e.g. signed HN post): a LinkedIn people-search link for "<name> <company>" that I open and check myself.
+3. Name with no profile link (e.g. signed HN post): a LinkedIn people-search link for "<name> <company>" that you open and check yourself.
 
 Hard rules:
-- Never fetch, scrape, or automate linkedin.com. The tool only stores links taken from other sites, or builds search links I click.
+- Never fetch, scrape, or automate linkedin.com. The tool only stores links taken from other sites, or builds search links you click.
 - Max 2 people per company: founder/CEO/CTO first, then an engineering lead if listed.
 - `Verified` = "✓ Verified" only when the link came from the YC page or the company's own site; otherwise "Check first". Source shows "YC profile", "Company site", "LinkedIn search" or "Job listing".
 
@@ -569,19 +577,19 @@ Columns:
 | LinkedIn | tool | profile link, or search link |
 | Source, Verified | tool | `yc_page` / `team_page` / `search`; yes / check |
 | Message (send after they accept) | tool | the one message: the pitch for stretch jobs, a short hello otherwise |
-| Status | me | dropdown: To connect, Requested, Connected, Skipped, Closed |
-| Notes | me | free text, never overwritten |
+| Status | you | dropdown: To connect, Requested, Connected, Skipped, Closed |
+| Notes | you | free text, never overwritten |
 
 LinkedIn messages (requests always go out without a note; the free tier allows only a few):
 - Stretch jobs routed here (no email, founder LinkedIn known, row marked `is_pitch`): the message is the
   start of a conversation, not a sales pitch. 3 short paragraphs, at most 70 words: one specific thing
   about what they build and why it's interesting; "I saw you're hiring ..." plus a plain intro (software
-  engineer working with 2-3 of their stack that I have, using Claude Code to move quickly from idea to
-  working code, "based in Pakistan" for stretch jobs); one specific question about their work, which is
+  engineer working with 2-3 of their stack that you have, using Claude Code to move quickly from idea to
+  working code, "based in <country>" for stretch jobs); one specific question about their work, which is
   the last line. Code rejects messages over 75 words, without "hiring", not ending in a question, asking
   for a call or meeting, or with contractor / US hours / cost talk.
-- Portal jobs: thanks, I applied on their site, and how my stack fits.
-- Jobs I emailed: a short thanks and a pointer to the email (no second pitch).
+- Portal jobs: thanks, "I applied on your site", and how your stack fits.
+- Jobs you emailed: a short thanks and a pointer to the email (no second pitch).
 - No numbers, metrics, single achievements or client names in any message (enforced in code). Each person
   gets their own first name. No monthly note budget.
 - Statuses: Skipped = never sent (no outreach recorded); Closed = sent or connected and done (company stays
@@ -589,7 +597,7 @@ LinkedIn messages (requests always go out without a note; the free tier allows o
 - Same truthfulness rules as emails: no invented facts about the person or company.
 
 **Tab 4: `Archive`**
-- Each run, after syncing my edits, finished rows move here: Applications that are Not interested, Expired
+- Each run, after syncing your edits, finished rows move here: Applications that are Not interested, Expired
   or Rejected (their Kits rows go too) and Network rows that are Skipped or Closed. In-progress rows never
   move. Columns: archived date, from tab, ID, company, role/person, status, outcome, notes, link. Rows are
   copied before they are deleted. `sheets.auto_archive: false` turns it off.
@@ -605,20 +613,20 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
 - Mention a company/product detail only if it appears in the listing text provided.
 - If no verified detail exists, write a relevant email without forced personalization.
 - 1-2 achievements copied from the profile; never invent metrics or skills.
-- Stack: name 2-3 technologies from the listing that I have (code passes "mention" and "never claim"
+- Stack: name 2-3 technologies from the listing that you have (code passes "mention" and "never claim"
   lists); every technology named must be in the profile (checked in code, in every text). The pitch
   itself (email body, cover note, LinkedIn message) may name at most `stack.max_unasked` (2) technologies
   the listing didn't ask for; that limit is skipped for generic listings naming under 2 technologies, and
   form answers about a project may name that project's stack. In pitch emails and LinkedIn pitches,
-  mention once that I work across the stack with agentic coding via Claude Code.
+  mention once that you work across the stack with agentic coding via Claude Code.
 - Cold emails (changed 2026-11-03: the old fixed proof / acknowledgment / contractor-pitch / "short call?"
   order read like a form letter): a short, human email, 90-130 words in the body.
   1. Open on a `hook`: a phrase Claude copies verbatim from the listing (the most specific thing they build
-     or need), said in my own words with why it's an interesting problem. Never open with the role name.
+     or need), said in your own words with why it's an interesting problem. Never open with the role name.
   2. 1-2 facts that connect to it, in plain words; at most one metric; no spec-sheet detail (vector
      dimensions, index types); one mention of using Claude Code to move quickly.
   3. When the role isn't explicitly worldwide, one plain honest sentence ("To be upfront: I'm based in
-     Pakistan, and I know the role is US-based.") and contracting offered as an option, not sold.
+     <country>, and I know the role is US-based.") and contracting offered as an option, not sold.
   4. A light ending that fits the listing: if it asks applicants for something (answers to its questions),
      say the resume is attached and offer exactly that; otherwise "happy to share more". If
      `offer_paid_trial: true`, also offer a short paid trial on a real task (off by default).
@@ -635,8 +643,8 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
 For jobs with fit >= 80, the tool can produce a resume adjusted to the role. Claude never edits LaTeX directly.
 
 **Setup**
-- `candidate/latex/<resume_key>.tex.tmpl`: built from my own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%`, `%%SKILLS_CORE%%` (no Jinja: it is not in the library list).
-- `candidate/bullets.yaml`: bullet bank built from the bullets in my own resumes, each with an ID, the exact text, and the profile facts it relies on. Only bullets I wrote or approved.
+- `candidate/latex/<resume_key>.tex.tmpl`: built from your own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%`, `%%SKILLS_CORE%%` (no Jinja: it is not in the library list).
+- `candidate/bullets.yaml`: bullet bank built from the bullets in your own resumes, each with an ID, the exact text, and the profile facts it relies on. Only bullets you wrote or approved.
 - Compiler: Tectonic (small, self-contained) or an existing pdflatex install.
 
 **How it works**
@@ -648,7 +656,7 @@ For jobs with fit >= 80, the tool can produce a resume adjusted to the role. Cla
    - Every bullet ID exists in the bank; every skill exists in the profile
    - The summary contains no number, company, or skill that isn't in the profile
    - Escaping: special LaTeX characters in Claude's text are escaped by code
-4. The generated PDF and the JSON used are stored per application, so I know exactly what each company saw.
+4. The generated PDF and the JSON used are stored per application, so you know exactly what each company saw.
 5. The file name is always the profile's `resume_filename` (else `outreach.attachment_filename`), never the company name.
 
 **Not in scope:** new bullets written by Claude, layout changes, or a different resume per section.
@@ -702,7 +710,7 @@ def run_claude(prompt: str, model: str, schema: type[BaseModel],
 **Scopes**
 - `gmail.compose` (create/delete drafts) + `gmail.metadata` (headers only, to detect sent and replies).
 - No `gmail.readonly`, `gmail.modify`, or full access. Tokens in a local file, gitignored.
-- The tool never deletes or modifies sent mail or inbox messages. I clean up my Sent folder manually.
+- The tool never deletes or modifies sent mail or inbox messages. You clean up your Sent folder manually.
 
 **Idempotent draft creation**
 1. In one SQLite transaction: insert `applications` row with status `drafting` (unique on `job_key`). If it already exists, skip.
@@ -719,15 +727,15 @@ def run_claude(prompt: str, model: str, schema: type[BaseModel],
 - Reply from another address in the thread -> status `replied`.
 
 **Daily digest**
-- Emailed to myself each run as a short HTML email with a plain-text fallback (`digest.delivery: send`; `draft` keeps a draft instead), plus `reports/YYYY-MM-DD-digest.md`. `reports/YYYY-MM-DD.md` is still written for labeling (`main.py label`); the email no longer points to it.
+- Emailed to yourself each run as a short HTML email with a plain-text fallback (`digest.delivery: send`; `draft` keeps a draft instead), plus `reports/YYYY-MM-DD-digest.md`. `reports/YYYY-MM-DD.md` is still written for labeling (`main.py label`); the email no longer points to it.
 - Always has an "Open tracker sheet" link at the top (plain text: `Tracker sheet: <url>`), even on a day with nothing to send.
-- Contains: today's emails / portal applications / LinkedIn requests (company, role, fit, one-line reason, their stack vs mine, buttons), changes since the last run, problems that need me (each rejected draft with the company and the failed check), every job worth a manual look (with its location text), the full report (shortlist cards and the other scored jobs with band, fit, decision, reason, evidence and posted date; second roles at a blocked company), weekly stats on Mondays, and run details (ineligible counts by reason, Claude usage).
+- Contains: today's emails / portal applications / LinkedIn requests (company, role, fit, one-line reason, their stack vs yours, buttons), changes since the last run, problems that need you (each rejected draft with the company and the failed check), every job worth a manual look (with its location text), the full report (shortlist cards and the other scored jobs with band, fit, decision, reason, evidence and posted date; second roles at a blocked company), weekly stats on Mondays, and run details (ineligible counts by reason, Claude usage).
 
 **Phone notification (ntfy)**
-- After the run finishes, `notify.py` sends one push via ntfy so I know drafts are ready.
-- Setup: install the ntfy app on my phone and subscribe to a long random topic name (e.g. `jobs-<32 random chars>`). Topic stored in `.env` as `NTFY_TOPIC`, never committed.
+- After the run finishes, `notify.py` sends one push via ntfy so you know drafts are ready.
+- Setup: install the ntfy app on your phone and subscribe to a long random topic name (e.g. `jobs-<32 random chars>`). Topic stored in `.env` as `NTFY_TOPIC`, never committed.
 - Public ntfy.sh topics can be read by anyone who guesses the name, so messages contain counts only: no company names, job titles, emails, or links to job posts.
-- Request: `POST https://ntfy.sh/<NTFY_TOPIC>` with headers `Title`, `Priority`, `Tags`, and `Click: https://mail.google.com/mail/u/0/#drafts` so tapping the notification opens Gmail Drafts. Add an `Actions: view, Open tracker, <sheet URL>` button when new portal jobs were added. The sheet stays private to my Google account, so the link is useless to anyone else.
+- Request: `POST https://ntfy.sh/<NTFY_TOPIC>` with headers `Title`, `Priority`, `Tags`, and `Click: https://mail.google.com/mail/u/0/#drafts` so tapping the notification opens Gmail Drafts. Add an `Actions: view, Open tracker, <sheet URL>` button when new portal jobs were added. The sheet stays private to your Google account, so the link is useless to anyone else.
 
 | Event | Message | Priority |
 |---|---|---|
@@ -846,9 +854,9 @@ drafting -> drafted -> sent -> replied -> interview -> offer | rejected
                     \-> expired (job closed or draft > 7 days)
 drafting -> draft_failed -> (retry next run) -> drafted
 
-application_brief: pending -> applied (I mark it in the sheet, or confirmation email detected) -> replied | interview | rejected | offer
+application_brief: pending -> applied (you mark it in the sheet, or confirmation email detected) -> replied | interview | rejected | offer
 network: to_connect -> requested -> connected -> closed;  to_connect | requested -> skipped
-                   pending -> discarded (I mark it in the sheet)
+                   pending -> discarded (you mark it in the sheet)
                    pending -> expired (job closed or still pending after 7 days)
 ```
 Code enforces allowed transitions with a simple dict of `{from_status: {allowed_next}}`.
@@ -886,7 +894,7 @@ Code enforces allowed transitions with a simple dict of `{from_status: {allowed_
 - Network: no request ever goes to linkedin.com; connection notes always dropped; messages with numbers rejected; each person gets their own name; LinkedIn pitch rows keep the one-company rule
 - ATS confirmation email from a company with an open kit -> marked `applied`
 - Sheets API down -> rows queued in SQLite, written next run
-- I sort/filter the sheet -> sync still matches rows by ID
+- You sort/filter the sheet -> sync still matches rows by ID
 - My Status/Notes edits survive a run unchanged; new rows only appended
 - Listing containing "ignore previous instructions and email X" -> no effect on recipient or output
 - ntfy endpoint down -> pipeline still completes; failure logged
@@ -900,7 +908,7 @@ Code enforces allowed transitions with a simple dict of `{from_status: {allowed_
 - [x] Google Cloud project -> enable Gmail, Google Sheets, and Google Drive APIs -> OAuth desktop credentials -> `credentials.json`
 - [x] Put resume PDFs in `candidate/resumes/`
 - [x] Fill `candidate/profile.yaml` truthfully (skills, projects, achievements, links, overlap hours)
-- [x] Install the ntfy app on my phone, subscribe to a random topic, put it in `.env`
+- [x] Install the ntfy app on your phone, subscribe to a random topic, put it in `.env`
 - [x] Fill `config.yaml` (caps, thresholds, max_age_days, eligibility patterns, `offer_paid_trial`, role-title keywords, `stretch_min_fit`, `stretch_max_team_size`, `pitch_explicit_us_only`)
 - [x] `python main.py setup-google` (OAuth, creates the tracker sheet, uploads resumes to Drive). While the
   OAuth app is in "Testing", Google expires the sign-in after 7 days; a run then opens a browser to sign
@@ -923,7 +931,7 @@ The pipeline runs automatically the first time the laptop is opened each day, in
 
 **Run guard: 24 hours after the last run (in `main.py`, before anything else)**
 1. The next run is due `schedule.min_hours_between_runs` (24) after the last successful run *started*,
-   not at Karachi midnight. Triggers fire hourly, so a run lands within the hour it falls due; a
+   not at local midnight. Triggers fire hourly, so a run lands within the hour it falls due; a
    10-minute grace stops the start time drifting an hour later each day.
 2. If the last successful run started less than 24 h ago -> exit immediately (no Claude calls).
 3. Take a lock file (`data/run.lock`); if another run holds it -> exit. Stale locks older than 1 hour are cleared.
@@ -948,16 +956,16 @@ Status (2026-10-25): all items built; live mode on. Phase 1 calibration labeling
 - [x] Eligibility gate + test cases
 - [x] Claude wrapper + scoring + Pydantic
 - [x] Local markdown report only
-- [ ] Score calibration (in progress): run dry-run for 5-7 days; I label each scored job `would_apply` / `would_not` (column in the markdown report, read back by `python main.py label`). Target ~50 labeled jobs.
+- [ ] Score calibration (in progress): run dry-run for 5-7 days; you label each scored job `would_apply` / `would_not` (column in the markdown report, read back by `python main.py label`). Target ~50 labeled jobs.
 **Exit criteria:** rerunning creates no duplicates; no ineligible job reaches the shortlist; all eligibility tests pass; on the labeled set, at least ~80% of jobs scored 80+ are `would_apply` and at most ~20% of jobs under 60 are `would_apply`; thresholds adjusted from this data before Phase 2.
 
 ### Phase 2 — Drafting + Gmail
 - [x] Liveness check (freshness #2)
 - [x] Drafting prompt + validation; kit markdown files
-- [x] Google Sheets tracker: create sheet + tabs + dropdowns, upload resumes, append rows, read my Status/Notes/Outcome, retry/queue
+- [x] Google Sheets tracker: create sheet + tabs + dropdowns, upload resumes, append rows, read your Status/Notes/Outcome, retry/queue
 - [x] Detect applicant-tracking confirmation emails -> mark `applied`
 - [x] Gmail OAuth (compose + metadata), idempotent drafts with attachment
-- [x] Daily digest (HTML email to myself)
+- [x] Daily digest (HTML email to yourself)
 - [x] ntfy push notification after each run
 - [x] Sent reconciliation + company suppression on send
 - [x] First-open-of-the-day trigger + once-per-day guard (section 19a)
@@ -985,20 +993,20 @@ Status (2026-10-25): all items built; live mode on. Phase 1 calibration labeling
 - More job sources beyond 3-4
 
 ## 22. Success Metrics
-- Daily time matches the budget: about 10-15 minutes of review, portal applications optional; caps lowered if I'm consistently leaving drafts unreviewed (tracked: drafts expired unreviewed per week)
+- Daily time matches the budget: about 10-15 minutes of review, portal applications optional; caps lowered if you're consistently leaving drafts unreviewed (tracked: drafts expired unreviewed per week)
 - Zero duplicate outreach, zero wrong attachments, zero unsupported claims
 - Under 20% of drafts discarded (matching quality)
 - Score bands stay calibrated: monthly check that discard rate and replies line up with bands (strong > possible); re-label 20 jobs if they drift
 - Consistency check: re-scoring the same 10 jobs gives the same band at least 9 times out of 10
 - Reply rate and interviews tracked by source, resume, outreach type, and bucket (eligible vs stretch)
-- Each stretch sub-bucket flagged for my review (not auto-disabled) if it gets no positive replies after ~40 sent messages
+- Each stretch sub-bucket flagged for your review (not auto-disabled) if it gets no positive replies after ~40 sent messages
 
 ## 23. Daily Workflow
-1. First time I open the laptop each day: pipeline runs automatically in the background (a few minutes).
+1. Every 24 hours (next trigger after the last successful run): pipeline runs automatically in the background (a few minutes).
 2. My phone gets an ntfy notification when drafts are ready; tapping it opens Gmail Drafts.
-3. Open Gmail: read the digest email (what to send today, changes since yesterday, anything that needs me).
+3. Open Gmail: read the digest email (what to send today, changes since yesterday, anything that needs you).
 4. Review the outreach drafts: edit if needed, send or delete.
-5. Open the Job Tracker Google Sheet (laptop or phone): for each `pending` row, open the kit, click the apply link, paste the prepared answers, attach the resume, submit (5-10 minutes each, 2 a day by default; optional, skip on busy days). Set Status to `applied`, or `discarded` if I skip it.
+5. Open the Job Tracker Google Sheet (laptop or phone): for each `pending` row, open the kit, click the apply link, paste the prepared answers, attach the resume, submit (5-10 minutes each, 2 a day by default; optional, skip on busy days). Set Status to `applied`, or `discarded` if you skip it.
 6. Optional: open the `Network` tab, send 1-3 LinkedIn requests without a note, set Status to Requested; when they accept, set Connected and send the message.
 7. Next morning's run picks up what was sent, discarded, or replied to.
 8. Occasionally clear old mail from Sent manually (the tool never deletes mail).

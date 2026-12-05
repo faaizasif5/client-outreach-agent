@@ -296,12 +296,45 @@ def test_prune_logs_keeps_recent_and_other_files(tmp_path):
     assert sorted(p.name for p in tmp_path.iterdir()) == ["2026-10-01.log", "2026-10-24.log", "yc_rescore.out"]
 
 
-def test_profile_resume_filename_overrides_public_default(cfg, profile):
+def test_profile_resume_filename_overrides_public_default(profile):
+    cfg = main.load_config()
     assert cfg["outreach"]["attachment_filename"] == "Resume.pdf"
     main.apply_profile_overrides(cfg, profile)
     assert cfg["outreach"]["attachment_filename"] == "Alex_Example_Resume.pdf"
-    main.apply_profile_overrides(cfg, {"name": "No Override"})
+    main.apply_profile_overrides(cfg, {"name": "No Override", "country": "Pakistan", "utc_offset_hours": 5})
     assert cfg["outreach"]["attachment_filename"] == "Alex_Example_Resume.pdf"
+
+
+def test_home_region_comes_from_the_profile():
+    import re
+    pats = main.home_region_patterns({"country": "Nigeria", "utc_offset_hours": 1, "home_region_patterns": [r"\bwat\b"]})
+    hit = lambda text: any(re.search(p, text, re.I) for p in pats)          # noqa: E731
+    assert hit("Remote (Nigeria)") and hit("GMT+01") and hit("UTC +1") and hit("Remote (WAT)")
+    assert hit("UTC+1:00") and hit("overlap with UTC+1.")
+    assert not hit("UTC+10") and not hit("UTC+11") and not hit("Remote (Pakistan)")
+    peru = main.home_region_patterns({"country": "Peru", "utc_offset_hours": -5})
+    assert any(re.search(p, "UTC-5", re.I) for p in peru) and not any(re.search(p, "UTC+5", re.I) for p in peru)
+
+
+def test_missing_country_or_offset_stops_with_a_clear_message(tmp_path):
+    import pytest
+    bad = tmp_path / "profile.yaml"
+    bad.write_text("name: Alex\n", encoding="utf-8")
+    with pytest.raises(SystemExit, match="country, utc_offset_hours"):
+        main.load_profile(path=bad)
+
+
+def test_eligibility_uses_the_profile_country_and_offset():
+    from pipeline import schedule
+    from tests.test_eligibility import ev, outcome
+    nigeria = main.apply_profile_overrides(main.load_config(), {"country": "Nigeria", "utc_offset_hours": 1})
+    schedule.set_utc_offset(1)
+    try:
+        assert outcome(ev(nigeria, loc="Remote (Nigeria)"))[0] == "eligible"
+        assert outcome(ev(nigeria, loc="Remote, UTC-1 to UTC+2"))[0] == "eligible"     # range covers UTC+1
+        assert outcome(ev(nigeria, loc="Remote (Pakistan)"))[0] != "eligible"      # someone else's country
+    finally:
+        schedule.set_utc_offset(5)
 
 
 def test_draft_prompt_signs_with_the_profile_name(cfg, profile):

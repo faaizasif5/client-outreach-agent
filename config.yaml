@@ -171,13 +171,14 @@ eligibility:
     - '\banywhere\b(?! in (the )?(us|u\.s\.?|usa|united states|north america|americas|europe|eu|canada|uk|latam))'
     - '\bglobal(ly)?\b'
     - '\b(all|any) (time ?zones?|countries|country|locations?)\b'
-  asia_ok:
-    - '\bpakistan\b'
+  # Regions that include the candidate (a listing open to these is eligible). Edit for your region.
+  # Your profile `country` and `utc_offset_hours` (e.g. "UTC+5") are added automatically, plus any
+  # `home_region_patterns` from the profile (e.g. your time-zone abbreviation).
+  home_region_ok:
     - '\bsouth asia\b'
     - '\bapac\b'
     - '\basia\b'
     - '\basian time ?zones?\b'
-    - '\b(pkt|(utc|gmt) ?\+ ?0?5)\b'
   # Region words (fragments); code builds location and strict description patterns from them.
   us_words:
     - '(?-i:US)'
@@ -279,7 +280,7 @@ followup:
   expire_draft_days: 7         # ...and deleted + expired after this (or as soon as the job closes)
   no_response_days: 21         # sent with no reply after this -> no_response
 stats:
-  weekday: 0                   # Monday (Karachi time): weekly stats in the digest
+  weekday: 0                   # Monday (your local time, profile utc_offset_hours): weekly stats in the digest
   stretch_flag_sent: 40        # flag a stretch sub-bucket with this many sends and no positive replies
 tailoring:
   min_fit: 80                  # spec 11a: tailored resumes for top matches only

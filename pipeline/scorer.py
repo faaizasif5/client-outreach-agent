@@ -84,6 +84,7 @@ def build_prompt(jobs: list[dict], profile: dict, cfg: dict) -> tuple[str, list[
     while True:
         prompt = template.format(
             years=profile.get("answer_bank", {}).get("years_experience", "?"),
+            country=profile["country"],
             resume_keys=", ".join(resume_keys(profile)),
             candidate=candidate_section(profile),
             jobs="\n\n".join(job_block(j) for j in jobs))

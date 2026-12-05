@@ -89,5 +89,5 @@ def weekly(conn, now: datetime, cfg: dict) -> list[str]:
 
 
 def is_stats_day(now: datetime, cfg: dict) -> bool:
-    from pipeline.schedule import PKT
-    return now.astimezone(PKT).weekday() == cfg["stats"]["weekday"]
+    from pipeline.schedule import local_tz
+    return now.astimezone(local_tz()).weekday() == cfg["stats"]["weekday"]

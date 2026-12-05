@@ -3,6 +3,9 @@
 # `production`/`projects` skill here.
 name: Alex Example
 location: Lahore, Pakistan (PKT, UTC+5)
+country: Pakistan          # where you live and work from: drafts state it plainly, eligibility keys off it
+utc_offset_hours: 5        # your local time: daily caps, logs, reports and digests use this day
+home_region_patterns: ['\bpkt\b']   # optional: extra patterns for listings open to where you are
 resume_filename: Alex_Example_Resume.pdf   # optional: name of the attached PDF (default: outreach.attachment_filename)
 availability:
   arrangement: [contractor, B2B]

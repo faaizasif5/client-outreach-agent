@@ -12,11 +12,23 @@ from pathlib import Path
 
 from db import repo
 
-PKT = timezone(timedelta(hours=5))   # Asia/Karachi, no DST
+# The candidate's local time: day boundaries for caps, logs, reports and digests. A fixed UTC
+# offset from the profile (utc_offset_hours), not a tz name, so there is no tzdata dependency on
+# Windows. Default UTC+5 until main() reads the profile.
+_LOCAL_TZ = timezone(timedelta(hours=5))
+
+
+def set_utc_offset(hours: float) -> None:
+    global _LOCAL_TZ
+    _LOCAL_TZ = timezone(timedelta(hours=hours))
+
+
+def local_tz() -> timezone:
+    return _LOCAL_TZ
 
 
 def local_date(dt: datetime) -> str:
-    return dt.astimezone(PKT).date().isoformat()
+    return dt.astimezone(_LOCAL_TZ).date().isoformat()
 
 
 def runs_today(conn, now: datetime) -> list:
@@ -40,7 +52,7 @@ def last_success(conn) -> datetime | None:
 
 def guard_reason(conn, now: datetime, max_attempts: int, gap_hours: float = 24) -> str | None:
     """Why this trigger should exit without running, or None to run. The next run is due gap_hours
-    after the last successful run started (not at Karachi midnight); failures only count inside
+    after the last successful run started (not at local midnight); failures only count inside
     that window, so after max_attempts failures it waits for the oldest one to age out.
     GRACE: the hourly trigger fires at :00 but a run records its start a few seconds later, so without
     it the run 24h on would miss by seconds and slip an hour every day."""
