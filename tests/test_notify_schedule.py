@@ -58,12 +58,15 @@ def _run(conn, at, status):
                  (at.isoformat(), at.strftime("%Y-%m-%dT%H:%M:%SZ"), status))
 
 
-def test_second_trigger_same_day_exits(conn):
+def test_next_run_is_24_hours_after_the_last_successful_one(conn):
     assert schedule.guard_reason(conn, NOW, 3) is None
-    _run(conn, NOW, "success")
-    assert schedule.guard_reason(conn, NOW + timedelta(hours=3), 3) == "already ran successfully today"
-    # Next Karachi day runs again (NOW is 11:00 PKT; +14h is next day)
-    assert schedule.guard_reason(conn, NOW + timedelta(hours=14), 3) is None
+    _run(conn, NOW, "success")                                       # 11:00 PKT
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=3), 3) == "last successful run was 3h ago (next after 24h)"
+    # Karachi midnight no longer starts a new run (NOW is 11:00 PKT; +14h is 01:00 next day)
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=14), 3) == "last successful run was 14h ago (next after 24h)"
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=23, minutes=45), 3) is not None
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=24), 3) is None
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=6), 3, gap_hours=6) is None
 
 
 def test_failed_runs_retry_until_max_attempts(conn):
@@ -71,7 +74,18 @@ def test_failed_runs_retry_until_max_attempts(conn):
         _run(conn, NOW + timedelta(minutes=i), "failed")
     assert schedule.guard_reason(conn, NOW + timedelta(hours=1), 3) is None
     _run(conn, NOW + timedelta(minutes=5), "failed")
-    assert schedule.guard_reason(conn, NOW + timedelta(hours=1), 3) == "3 failed attempts today"
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=1), 3) == "3 failed attempts in the last 24h"
+    # midnight doesn't reset the count; the oldest failure dropping out of the 24h window does
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=14), 3) == "3 failed attempts in the last 24h"
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=24, minutes=1), 3) is None
+
+
+def test_failures_before_the_last_success_do_not_count(conn):
+    for i in range(3):
+        _run(conn, NOW + timedelta(minutes=i), "failed")
+    _run(conn, NOW + timedelta(hours=1), "success")
+    assert schedule.failed_attempts(conn, NOW + timedelta(hours=2)) == 0
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=25), 3) is None
 
 
 def test_lock(tmp_path):
@@ -143,7 +157,7 @@ def test_crash_is_recorded_and_expired_google_login_alerts_once(conn, cfg):
     rows = conn.execute("SELECT status, errors FROM runs").fetchall()
     assert [r["status"] for r in rows] == ["failed"] * 3 and "NeedsSetup" in rows[0]["errors"]
     assert len(sent) == 1 and "setup-google" in sent[0]                # first failure only
-    assert schedule.guard_reason(conn, NOW + timedelta(hours=4), 3) == "3 failed attempts today"
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=4), 3) == "3 failed attempts in the last 24h"
 
 
 def test_other_crash_alerts_on_last_attempt_and_updates_running_row(conn, cfg):
@@ -234,3 +248,32 @@ def test_sign_in_timeout_becomes_needs_setup(tmp_path, monkeypatch):
         gmail_client.load_credentials(tmp_path / "credentials.json", tmp_path / "token.json",
                                       interactive=True, timeout=5)
     assert seen["timeout"] == 5
+
+
+def test_logged_out_claude_cli_alerts_once_a_day(cfg, tmp_path):
+    import main
+    marker = tmp_path / "claude_login_alert.txt"
+    sent = []
+    alert = lambda m, **k: sent.append(m) or True                                  # noqa: E731
+    problem = "claude CLI not logged in (run `claude auth login`)"
+    assert main.alert_skipped_run(problem, cfg, NOW, marker=marker, alert=alert) is True
+    assert main.alert_skipped_run(problem, cfg, NOW + timedelta(hours=2), marker=marker, alert=alert) is False
+    assert len(sent) == 1 and "claude auth login" in sent[0]
+    assert main.alert_skipped_run(problem, cfg, NOW + timedelta(days=1), marker=marker, alert=alert) is True
+
+
+def test_skip_alert_retries_when_push_fails_and_ignores_other_problems(cfg, tmp_path):
+    import main
+    marker = tmp_path / "claude_login_alert.txt"
+    problem = "claude CLI not logged in (run `claude auth login`)"
+    assert main.alert_skipped_run(problem, cfg, NOW, marker=marker, alert=lambda m, **k: False) is False
+    assert not marker.exists()                                                    # next trigger tries again
+    sent = []
+    for other in ("no internet", "claude CLI unavailable: timed out"):            # passing problems: no push
+        assert main.alert_skipped_run(other, cfg, NOW, marker=marker, alert=lambda m, **k: sent.append(m)) is False
+    assert sent == []
+
+
+def test_hourly_trigger_does_not_drift_an_hour_a_day(conn):
+    _run(conn, NOW + timedelta(seconds=8), "success")               # run logged its start 8 s after the trigger
+    assert schedule.guard_reason(conn, NOW + timedelta(hours=24, seconds=2), 3) is None

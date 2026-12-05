@@ -29,6 +29,7 @@ Decisions that changed the original spec (details in SPEC section 0):
 - Logging: `logs/<date>.log` (run start, one line per step, errors, end; pruned after 30 days).
   Crashes are recorded; expired Google/Claude logins push an alert right away. An expired Google
   sign-in opens a browser to sign in again and the run continues (`google.reauth_timeout_seconds`).
+  A logged-out Claude CLI skips the run and pushes once a day (`main.alert_skipped_run`).
 - Resume attachment name comes from `resume_filename` in the gitignored profile, not `config.yaml`.
 - YC: three pages (`config/yc_selectors.yaml`), one read with the user's own saved session
   (`main.py yc-login`); never store or type a password; never send logged-in pages to Claude.
@@ -72,7 +73,7 @@ py -3 -m venv .venv
 .venv\Scripts\python -m pip install -r requirements.txt
 .venv\Scripts\python -m playwright install chromium
 .venv\Scripts\python -m pytest              # all tests (fixtures only, no network)
-.venv\Scripts\python main.py                # live run (guarded once per Karachi day; --force to rerun)
+.venv\Scripts\python main.py                # live run (24 h after the last successful run; --force to rerun)
 .venv\Scripts\python main.py --dry-run      # everything local: reports/<date>.md + reports/dry-run/
 .venv\Scripts\python main.py label          # read labels from reports/*.md, print calibration
 .venv\Scripts\python main.py setup-google   # one-time OAuth, tracker sheet, resumes to Drive

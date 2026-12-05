@@ -41,12 +41,16 @@ updated to match, and this list is the quick summary.
 - **Cold emails:** open on a short phrase copied from the listing (the hook), plain facts, one honest
   location line when the role isn't worldwide, and never any cost, savings, payroll or benefits talk
   (all checked in code). The price-mention A/B test is retired.
+- **Run timing:** the next run is due 24 h after the last successful one started
+  (`schedule.min_hours_between_runs`), instead of the first trigger after Karachi midnight.
 - **Logging and alerts:** one log line per run start, step, error and end in `logs/<date>.log`, pruned
   after 30 days. Crashes are recorded on the `runs` row; an expired Google or Claude login gets a phone
   push right away, any other crash on the last attempt of the day. An expired Google sign-in no longer
   just stops the run: the run opens a browser to sign in again (as setup-google does), pushes a note
   saying so, waits up to `google.reauth_timeout_seconds` (900) and carries on; only if that fails is the
-  run recorded failed.
+  run recorded failed. A Claude CLI that is logged out before a run starts (the pre-run check) skips
+  the run and pushes "Claude CLI is logged out" once per Karachi day (`data/claude_login_alert.txt`);
+  passing problems such as no internet skip without a push.
 - **No AI co-author lines:** commits carry no `Co-Authored-By: Claude` trailer.
 
 ## 1. Goal
@@ -148,7 +152,7 @@ job-agent/
                                # one line per step, errors, run end; deleted after logging.keep_days (30)
 ```
 Added while building: `pipeline/stack.py` (stack matching), `pipeline/outreach.py` (liveness -> drafting ->
-Gmail/Sheets stage), `pipeline/schedule.py` (once-per-day guard), `outputs/stats.py` (weekly stats),
+Gmail/Sheets stage), `pipeline/schedule.py` (24-hour run guard), `outputs/stats.py` (weekly stats),
 `config/yc_selectors.yaml`, `scripts/install_task.ps1` (Windows task), `candidate/latex/*.tex.tmpl` +
 `candidate/bullets.yaml` (tailored resumes), `tools/tectonic/` (LaTeX compiler, gitignored),
 `data/yc_browser_profile/` (YC session, gitignored).
@@ -903,7 +907,7 @@ Code enforces allowed transitions with a simple dict of `{from_status: {allowed_
   in again, pushes "Google sign-in expired. A browser window opened", and continues once you sign in. If
   nobody signs in within `google.reauth_timeout_seconds`, the run is recorded failed and pushes once to
   run setup-google. Publish the app to stop the expiry.
-  Any crash in a run is logged with its traceback and counts toward the 3 attempts a day.
+  Any crash in a run is logged with its traceback and counts toward the 3 attempts per 24 h.
 - [x] Resume `.tex` files in `candidate/latex/`; Tectonic in `tools/tectonic/`
 - [x] `python main.py yc-login` (log in to Work at a Startup once; rerun when the session expires)
 - [x] `scripts/install_task.ps1` (Windows task: first open of the day; `-Live` once live mode is approved;
@@ -917,12 +921,14 @@ The pipeline runs automatically the first time the laptop is opened each day, in
 - macOS: launchd agent with `RunAtLoad` + hourly `StartInterval`.
 - Linux: systemd user service on login + hourly timer.
 
-**Once-per-day guard (in `main.py`, before anything else)**
-1. Today's date is computed in Asia/Karachi local time.
-2. If the `runs` table has a successful run for today -> exit immediately (no Claude calls).
+**Run guard: 24 hours after the last run (in `main.py`, before anything else)**
+1. The next run is due `schedule.min_hours_between_runs` (24) after the last successful run *started*,
+   not at Karachi midnight. Triggers fire hourly, so a run lands within the hour it falls due; a
+   10-minute grace stops the start time drifting an hour later each day.
+2. If the last successful run started less than 24 h ago -> exit immediately (no Claude calls).
 3. Take a lock file (`data/run.lock`); if another run holds it -> exit. Stale locks older than 1 hour are cleared.
 4. Check internet + that `claude` is logged in; if not -> exit and try again on the next trigger.
-5. Run the pipeline. Only a fully successful run is marked done for the day; a failed run is retried on the next trigger the same day (max 3 attempts per day).
+5. Run the pipeline. Only a fully successful run starts the next 24 h wait; a failed run is retried on the next trigger (max 3 failed attempts since the last success within the last 24 h; after that it waits for the oldest failure to age out).
 6. `python main.py --force` bypasses the guard for manual reruns.
 
 **Notes**

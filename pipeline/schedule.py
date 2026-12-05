@@ -1,4 +1,4 @@
-"""Once-per-day guard (spec section 19a). Triggers fire often; this decides whether to run."""
+"""Run guard (spec section 19a). Triggers fire hourly; this decides whether to run."""
 import csv
 import io
 import json
@@ -25,18 +25,40 @@ def runs_today(conn, now: datetime) -> list:
             if r["started_at"] and local_date(repo.parse_iso(r["started_at"])) == today]
 
 
-def guard_reason(conn, now: datetime, max_attempts: int) -> str | None:
-    """Why this trigger should exit without running, or None to run."""
-    today = runs_today(conn, now)
-    if any(r["status"] == "success" for r in today):
-        return "already ran successfully today"
-    if sum(1 for r in today if r["status"] == "failed") >= max_attempts:
-        return f"{max_attempts} failed attempts today"
+GRACE = timedelta(minutes=10)
+
+
+def _runs_with_status(conn, status: str) -> list[datetime]:
+    return [repo.parse_iso(r["started_at"]) for r in
+            conn.execute("SELECT started_at FROM runs WHERE status=?", (status,)).fetchall() if r["started_at"]]
+
+
+def last_success(conn) -> datetime | None:
+    starts = _runs_with_status(conn, "success")
+    return max(starts) if starts else None
+
+
+def guard_reason(conn, now: datetime, max_attempts: int, gap_hours: float = 24) -> str | None:
+    """Why this trigger should exit without running, or None to run. The next run is due gap_hours
+    after the last successful run started (not at Karachi midnight); failures only count inside
+    that window, so after max_attempts failures it waits for the oldest one to age out.
+    GRACE: the hourly trigger fires at :00 but a run records its start a few seconds later, so without
+    it the run 24h on would miss by seconds and slip an hour every day."""
+    last = last_success(conn)
+    if last and now - last < timedelta(hours=gap_hours) - GRACE:
+        return f"last successful run was {int((now - last).total_seconds() // 3600)}h ago (next after {gap_hours:g}h)"
+    if failed_attempts(conn, now, gap_hours) >= max_attempts:
+        return f"{max_attempts} failed attempts in the last {gap_hours:g}h"
     return None
 
 
-def failed_attempts_today(conn, now: datetime) -> int:
-    return sum(1 for r in runs_today(conn, now) if r["status"] == "failed")
+def failed_attempts(conn, now: datetime, gap_hours: float = 24) -> int:
+    """Failed runs since the last success, within the last gap_hours."""
+    since = now - timedelta(hours=gap_hours)
+    last = last_success(conn)
+    if last and last > since:
+        since = last
+    return sum(1 for t in _runs_with_status(conn, "failed") if since < t <= now)
 
 
 @contextmanager

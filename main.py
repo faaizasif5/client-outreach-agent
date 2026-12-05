@@ -466,7 +466,8 @@ def main(argv=None) -> int:
             log.info("another run holds the lock; exiting")
             return 0
         if not args.force:   # once-per-day guard (spec section 19a), before anything else
-            reason = schedule.guard_reason(conn, now, cfg["schedule"]["max_attempts_per_day"])
+            reason = schedule.guard_reason(conn, now, cfg["schedule"]["max_attempts_per_day"],
+                                           cfg["schedule"]["min_hours_between_runs"])
             if reason:
                 log.info("skipping run: %s (use --force to override)", reason)
                 return 0
@@ -474,6 +475,7 @@ def main(argv=None) -> int:
             problem = problem or claude_ready()
             if problem:
                 log.info("skipping run: %s; will retry on the next trigger", problem)
+                alert_skipped_run(problem, cfg, now)
                 return 0
         try:
             return _run(conn, cfg, profile, args, now, live)
@@ -506,6 +508,27 @@ def connect_google(conn, cfg: dict, profile: dict, context=None, alert=notify.al
     return ctx
 
 
+def alert_skipped_run(problem: str, cfg: dict, now: datetime,
+                      marker: Path = ROOT / "data" / "claude_login_alert.txt", alert=notify.alert) -> bool:
+    """A logged-out Claude CLI stops every run before it starts, so no run-level alert ever fires.
+    Push once per Karachi day (marker holds the date of the last push that got through). Passing
+    problems (no internet, a CLI timeout) are left to the next trigger without a push."""
+    if "not logged in" not in problem:
+        return False
+    today = now.astimezone(PKT).date().isoformat()
+    try:
+        if marker.read_text(encoding="utf-8").strip() == today:
+            return False
+    except OSError:
+        pass
+    if not alert("Claude CLI is logged out, so today's job run is waiting. Run: claude auth login",
+                 **ntfy_settings(cfg)):
+        return False   # push failed: try again on the next trigger
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(today, encoding="utf-8")
+    return True
+
+
 def record_crash(conn, cfg: dict, now: datetime, e: Exception, alert=notify.alert) -> None:
     """Marks the run failed (so the 3-attempts-a-day limit applies) and pushes an alert you can act on:
     right away for an expired Google sign-in, otherwise on the last attempt of the day."""
@@ -516,7 +539,7 @@ def record_crash(conn, cfg: dict, now: datetime, e: Exception, alert=notify.aler
                     (repo.iso(datetime.now(timezone.utc)), error, run_id)).rowcount == 0:
         conn.execute("INSERT INTO runs (run_id, started_at, finished_at, status, errors) VALUES (?,?,?, 'failed', ?)",
                      (run_id, repo.iso(now), repo.iso(datetime.now(timezone.utc)), error))
-    failed = schedule.failed_attempts_today(conn, now)
+    failed = schedule.failed_attempts(conn, now, cfg["schedule"]["min_hours_between_runs"])
     if isinstance(e, NeedsSetup):
         message = "Google sign-in wasn't renewed, so today's run stopped. Run: python main.py setup-google"
         due = failed == 1
@@ -578,7 +601,7 @@ def _run(conn, cfg, profile, args, now, live) -> int:
             log.info("digest: %s", cfg.get("digest", {}).get("delivery", "send"))
         except Exception as e:
             log.warning("digest draft failed: %s", e)
-        counts = dict(result["counts"], failed_attempts=schedule.failed_attempts_today(conn, now),
+        counts = dict(result["counts"], failed_attempts=schedule.failed_attempts(conn, now, cfg["schedule"]["min_hours_between_runs"]),
                       error_type=(result["errors"][0].split(":")[0] if result["errors"] else None))
         sheet_url = f"https://docs.google.com/spreadsheets/d/{google['sheet_id']}" if google.get("sheet_id") else None
         ntfy = ntfy_settings(cfg)
