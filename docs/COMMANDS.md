@@ -6,7 +6,7 @@ Run from the repo root in PowerShell or cmd.
 
 | Command | What it does |
 |---|---|
-| `.venv\Scripts\python main.py` | Live run: Gmail drafts, tracker sheet, digest email, phone push. Runs once per Karachi day. |
+| `.venv\Scripts\python main.py` | Live run: Gmail drafts, tracker sheet, digest email, phone push. Runs once every 24 hours (24 h after the last successful run). |
 | `.venv\Scripts\python main.py --force` | Live run even if today already ran. |
 | `.venv\Scripts\python main.py --dry-run` | Everything local only: `reports/<date>.md` and `reports/dry-run/`. No Google calls. |
 | `.venv\Scripts\python main.py --sources hn,wwr` | Limit to some sources (`hn,remoteok,wwr,yc`). |
@@ -24,7 +24,7 @@ Run from the repo root in PowerShell or cmd.
 | `powershell -ExecutionPolicy Bypass -File scripts\install_task.ps1` | Register it in dry-run mode. |
 | `schtasks /Delete /TN ClientOutreachAgent /F` | Remove the task completely. |
 
-The task fires on logon, unlock, wake and hourly; the once-per-day guard decides whether it runs.
+The task fires on logon, unlock, wake and hourly; the run guard decides whether it runs (24 h after the last successful run).
 
 ## Where to look after a run
 
@@ -40,7 +40,7 @@ The task fires on logon, unlock, wake and hourly; the once-per-day guard decides
 |---|---|
 | Push "Google sign-in expired. A browser window opened" | Sign in in that browser window within 15 minutes; the run carries on by itself. |
 | Push "Google sign-in wasn't renewed" / log says `NeedsSetup` | `.venv\Scripts\python main.py setup-google` (sign in again in the browser), then `main.py --force`. To stop it lapsing every 7 days, publish the OAuth app: Google Cloud console, OAuth consent screen, "Publish app". |
-| Push "Claude login expired" / log says `OAuth session expired` | Run `claude auth login` in a terminal (or `claude`, then `/login`), then `.venv\Scripts\python main.py` to redo today's run. |
+| Push "Claude login expired" or "Claude CLI is logged out" / log says `OAuth session expired` or `claude CLI not logged in` | Run `claude auth login` in a terminal (or `claude`, then `/login`), then `.venv\Scripts\python main.py` to redo today's run. |
 | Digest says the YC session expired | `.venv\Scripts\python main.py yc-login` |
 | Log says `run crashed` | Read the traceback under it in `logs/<date>.log`. After 3 failed attempts in a day the run stops until tomorrow, and you get a push. |
 
