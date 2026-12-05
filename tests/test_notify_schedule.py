@@ -60,9 +60,9 @@ def _run(conn, at, status):
 
 def test_next_run_is_24_hours_after_the_last_successful_one(conn):
     assert schedule.guard_reason(conn, NOW, 3) is None
-    _run(conn, NOW, "success")                                       # 11:00 PKT
+    _run(conn, NOW, "success")                                       # 11:00 local (UTC+5)
     assert schedule.guard_reason(conn, NOW + timedelta(hours=3), 3) == "last successful run was 3h ago (next after 24h)"
-    # Karachi midnight no longer starts a new run (NOW is 11:00 PKT; +14h is 01:00 next day)
+    # local midnight no longer starts a new run (NOW is 11:00 local; +14h is 01:00 next day)
     assert schedule.guard_reason(conn, NOW + timedelta(hours=14), 3) == "last successful run was 14h ago (next after 24h)"
     assert schedule.guard_reason(conn, NOW + timedelta(hours=23, minutes=45), 3) is not None
     assert schedule.guard_reason(conn, NOW + timedelta(hours=24), 3) is None
@@ -162,7 +162,7 @@ def test_crash_is_recorded_and_expired_google_login_alerts_once(conn, cfg):
 
 def test_other_crash_alerts_on_last_attempt_and_updates_running_row(conn, cfg):
     import main
-    run_id = NOW.astimezone(main.PKT).strftime("%Y%m%dT%H%M%S%z")
+    run_id = NOW.astimezone(main.schedule.local_tz()).strftime("%Y%m%dT%H%M%S%z")
     conn.execute("INSERT INTO runs (run_id, started_at, status) VALUES (?, ?, 'running')", (run_id, NOW.isoformat()))
     sent = []
     for hour in range(3):

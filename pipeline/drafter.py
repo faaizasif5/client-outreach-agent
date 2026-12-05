@@ -93,6 +93,7 @@ def build_prompt(jobs: list[dict], profile: dict, cfg: dict) -> str:
         candidate += "\n\nBULLET BANK (pre-approved; for tailored resumes pick IDs only)\n" + "\n".join(
             f"[resume {k}]\n{resume_builder.bank_for_prompt(k, bank=bank)}" for k in tailor_keys)
     return template.format(overlap=profile["availability"]["us_overlap_hours"], trial=trial,
+                           country=profile["country"],
                            candidate=candidate, candidate_name=profile["name"],
                            jobs="\n\n".join(job_block(j, cfg["drafting"]["description_chars"]) for j in jobs))
 
@@ -178,6 +179,11 @@ def pitch_shape_problems(msg: str) -> list[str]:
     return problems
 
 
+def _names_country(text: str, profile: dict) -> bool:
+    """Stretch outreach must say plainly where the candidate is based (profile `country`)."""
+    return profile["country"].lower() in (text or "").lower()
+
+
 def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
     """Problems that make a draft unusable. Empty list = accepted."""
     problems = []
@@ -189,8 +195,8 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
     if job["outreach_type"] == "network_pitch":
         if not (d.network and d.network.after_accept_message.strip()):
             problems.append("LinkedIn pitch without a message")
-        elif job["bucket"] != "eligible" and "pakistan" not in d.network.after_accept_message.lower():
-            problems.append("LinkedIn pitch for a stretch job must say the candidate is based in Pakistan")
+        elif job["bucket"] != "eligible" and not _names_country(d.network.after_accept_message, profile):
+            problems.append(f"LinkedIn pitch for a stretch job must say the candidate is based in {profile['country']}")
         elif re.search(r"\bcontract(or|ing)\b|\bUS hours\b|\bcost\b", d.network.after_accept_message, re.I):
             problems.append("LinkedIn pitch starts a conversation: no contractor terms, US hours or cost")
         problems += pitch_shape_problems(d.network.after_accept_message if d.network else "")
@@ -257,8 +263,8 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
     if RATE.search(text):
         problems.append("names a rate or price")
     if job["bucket"] != "eligible" and job["outreach_type"] == "direct_email":
-        if "pakistan" not in d.body.lower():
-            problems.append("stretch email must say the candidate is based in Pakistan")
+        if not _names_country(d.body, profile):
+            problems.append(f"stretch email must say the candidate is based in {profile['country']}")
     if job["outreach_type"] == "direct_email":
         problems += email_shape_problems(d, job)
     if not cfg.get("offer_paid_trial") and TRIAL.search(text):

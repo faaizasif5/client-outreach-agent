@@ -10,7 +10,7 @@ Rules:
   role clearly needs much more (e.g. staff/principal, 7+ years, leading teams), set skip=true
   with too_senior. If it is an internship or new-grad role, use too_junior.
 - Each listing has a bucket. bucket "eligible": if the listing hints at a location or
-  work-authorization restriction that excludes someone based in Pakistan (e.g. "must be in the
+  work-authorization restriction that excludes someone based in {country} (e.g. "must be in the
   EU", "US residents"), set skip=true with hidden_location_restriction.
 - Any other bucket (remote_us_stretch, us_auth_stretch, explicit_us_only) is a US-focused role the
   candidate deliberately pitches as a B2B contractor alternative. Its US location or

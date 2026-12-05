@@ -89,7 +89,7 @@ def test_stretch_bucket_flagged_not_disabled(conn, cfg):
     assert "**remote_us_stretch**: 3 sent with no positive reply" in text
 
 
-def test_stats_day_is_monday_karachi(cfg):
+def test_stats_day_is_monday_local_time(cfg):
     monday = NOW + timedelta(days=(7 - NOW.weekday()) % 7)   # NOW is a Saturday
     assert stats.is_stats_day(monday.replace(hour=3), cfg)
     assert not stats.is_stats_day(NOW, cfg)

@@ -14,7 +14,11 @@ NOW = datetime(2026, 10, 24, 6, 0, tzinfo=timezone.utc)
 
 @pytest.fixture
 def cfg():
-    return yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    """config.yaml with the example profile's overrides applied, as main() does."""
+    import main
+    config = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
+    example = yaml.safe_load((ROOT / "candidate" / "profile.example.yaml").read_text(encoding="utf-8"))
+    return main.apply_profile_overrides(config, example)
 
 
 @pytest.fixture

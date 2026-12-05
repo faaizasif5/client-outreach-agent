@@ -36,7 +36,7 @@ team, not a sales letter. 90-130 words in the body, short paragraphs, then the c
 - For resume "fde": connect the candidate's client-facing facts (embedded with a client team, US
   hours, live debugging with the client) to the hook.
 - Location, only when the role is not explicitly worldwide: one plain sentence, e.g. "To be
-  upfront: I'm based in Pakistan, and I know the role is US-based." Then offer contracting as an
+  upfront: I'm based in {country}, and I know the role is US-based." Then offer contracting as an
   option, not a sale: "If a remote contractor setup could work, I've worked full US hours with a
   US client before." For explicit_us_only, acknowledge their request directly. Never talk about
   cost, savings, payroll or benefits.
@@ -47,7 +47,7 @@ team, not a sales letter. 90-130 words in the body, short paragraphs, then the c
   for wealth advisors is a hard problem, especially retrieval over millions of documents with
   permissioned access to client data.\n\nI'm a full-stack engineer at a software services company, and I built a RAG
   document Q&A project with source-cited, streaming answers on pgvector search. I use Claude Code
-  daily to move from idea to working code quickly.\n\nTo be upfront: I'm based in Pakistan, and I
+  daily to move from idea to working code quickly.\n\nTo be upfront: I'm based in {country}, and I
   know the role is US-based. If a remote contractor setup could work, I've worked full US hours
   with a US client before.\n\nMy resume is attached, and I'm happy to answer the questions from
   the JD.\n\n{candidate_name}"
@@ -74,7 +74,7 @@ connection_note to null. Follow the "network:" line of each job exactly:
   2. say plainly that they're hiring (name the role or "engineers"), then one intro sentence:
      a software engineer working with 2-3 items from the job's "mention" line, using Claude Code
      to move quickly from idea to working code. For stretch jobs (bucket is not "eligible") the
-     intro says "based in Pakistan", as a plain fact, not a caveat;
+     intro says "based in {country}", as a plain fact, not a caveat;
   3. ONE specific, easy-to-answer question about their product or what the team is focused on.
      The message ends with that question; nothing after it.
   Never ask for a call or a meeting, never pitch contractor terms, US hours or cost, no "fit"
@@ -82,7 +82,7 @@ connection_note to null. Follow the "network:" line of each job exactly:
   Good (their stack: Python, SQL, TypeScript): "Hi {{first_name}}, thanks for connecting! Pricing
   and settlement for AI compute is an interesting problem, and getting correctness right there
   seems like the hard part.\n\nI saw you're hiring engineers. I'm a software engineer based in
-  Pakistan, working with Python, SQL and TypeScript, and I use Claude Code to move quickly from
+  {country}, working with Python, SQL and TypeScript, and I use Claude Code to move quickly from
   idea to working code.\n\nCurious: is settlement logic the main focus for the engineering team
   right now?"
 All LinkedIn messages: no numbers, percentages or metrics, no single achievement, no client or

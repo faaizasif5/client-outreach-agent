@@ -10,6 +10,7 @@ import argparse
 import json
 import logging
 import os
+import re
 import subprocess
 import sys
 from collections import Counter
@@ -29,7 +30,6 @@ from pipeline import dedupe, eligibility, freshness, keyword_match, normalize, o
 from pipeline.claude_cli import build_command, run_claude
 
 ROOT = Path(__file__).resolve().parent
-PKT = timezone(timedelta(hours=5))   # Asia/Karachi has no DST; avoids a tzdata dependency on Windows
 log = logging.getLogger("outreach_agent")
 
 
@@ -37,17 +37,48 @@ def load_config(root: Path = ROOT) -> dict:
     return yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
 
 
+REQUIRED_PROFILE_KEYS = ("country", "utc_offset_hours")
+
+
 def load_profile(root: Path = ROOT, path: Path | None = None) -> dict:
     path = path or root / "candidate" / "profile.yaml"
     if not path.exists():
         sys.exit("candidate/profile.yaml not found. Copy candidate/profile.example.yaml and fill it in.")
-    return yaml.safe_load(path.read_text(encoding="utf-8"))
+    profile = yaml.safe_load(path.read_text(encoding="utf-8"))
+    missing = [k for k in REQUIRED_PROFILE_KEYS if profile.get(k) in (None, "")]
+    if missing:
+        sys.exit(f"{path.name} is missing {', '.join(missing)} (see candidate/profile.example.yaml).")
+    schedule.set_utc_offset(float(profile["utc_offset_hours"]))
+    return profile
+
+
+def set_local_time_from_profile(path: Path) -> None:
+    """Before logging starts: the log file name uses the candidate's local date."""
+    try:
+        offset = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("utc_offset_hours")
+    except (OSError, yaml.YAMLError):
+        return
+    if offset is not None:
+        schedule.set_utc_offset(float(offset))
+
+
+def home_region_patterns(profile: dict) -> list[str]:
+    """Patterns for listings open to where the candidate lives: the profile country, its whole-hour
+    UTC offset ("UTC+5", "GMT +05"), and any extra home_region_patterns (e.g. "\\bpkt\\b")."""
+    patterns = [r"\b" + re.escape(str(profile["country"]).lower()) + r"\b"]
+    offset = float(profile["utc_offset_hours"])
+    if offset.is_integer():
+        sign = r"\+" if offset >= 0 else "[-−]"
+        # "UTC+5", "GMT +05", "UTC+5:00" (and, as before this was configurable, "UTC+5:30"); not "UTC+50"
+        patterns.append(r"\b(utc|gmt) ?" + sign + r" ?0?" + str(abs(int(offset))) + r"\b")
+    return patterns + list(profile.get("home_region_patterns") or [])
 
 
 def apply_profile_overrides(cfg: dict, profile: dict) -> dict:
     """Personal values live in the gitignored profile, not the public config."""
     if profile.get("resume_filename"):
         cfg["outreach"]["attachment_filename"] = profile["resume_filename"]
+    cfg["eligibility"]["home_region_ok"] = list(cfg["eligibility"]["home_region_ok"]) + home_region_patterns(profile)
     return cfg
 
 
@@ -188,7 +219,7 @@ def run_pipeline(conn, cfg: dict, profile: dict, *, now: datetime, fetchers: dic
                  google: dict | None = None, draft_claude=None, source_info: dict | None = None) -> dict:
     """source_info: filled by fetchers that report health (YC): {'yc': {...notes, status...}}."""
     source_info = source_info if source_info is not None else {}
-    local = now.astimezone(PKT)
+    local = now.astimezone(schedule.local_tz())
     run_id = local.strftime("%Y%m%dT%H%M%S%z")
     conn.execute("INSERT INTO runs (run_id, started_at, status) VALUES (?,?, 'running')",
                  (run_id, repo.iso(now)))
@@ -246,7 +277,7 @@ def run_pipeline(conn, cfg: dict, profile: dict, *, now: datetime, fetchers: dic
         errors.append("drafting skipped because scoring failed")
     today = local.date().isoformat()
     todays = [i for i in items if i["decision"] in ("shortlisted", "queued") or
-              repo.parse_iso(i["evaluated_at"]).astimezone(PKT).date().isoformat() == today]
+              repo.parse_iso(i["evaluated_at"]).astimezone(schedule.local_tz()).date().isoformat() == today]
     seen_now = conn.execute("SELECT * FROM jobs WHERE last_seen_at = ?", (repo.iso(now),)).fetchall()
     # Only engineering roles are worth a manual look; newest first.
     uncertain = [{"company": r["company"], "title": r["title"], "reason": r["eligibility_reason"],
@@ -383,7 +414,7 @@ def send_digest(conn, gmail, run_id: str, ctx: dict, now: datetime, delivery: st
     """Daily digest to yourself as an HTML email (plain-text fallback). delivery 'draft' keeps the
     spec's original behaviour: a draft that replaces today's earlier digest draft."""
     from outputs.gmail_client import build_mime
-    subject = f"Job digest {now.astimezone(PKT):%Y-%m-%d}"
+    subject = f"Job digest {now.astimezone(schedule.local_tz()):%Y-%m-%d}"
     msg = build_mime(sender=gmail.address, to=gmail.address, subject=subject, body=digest.render_digest(ctx),
                      html=digest.render_digest_html(ctx), job_key=f"digest:{run_id}")
     if delivery == "send":
@@ -422,7 +453,7 @@ def main(argv=None) -> int:
     parser.add_argument("files", nargs="*", help="label: report files (default reports/*.md); "
                                                  "scheduler: on | off | status")
     parser.add_argument("--dry-run", action="store_true", help="drafts/kits to reports/dry-run/, no Google calls")
-    parser.add_argument("--force", action="store_true", help="bypass the once-per-day guard")
+    parser.add_argument("--force", action="store_true", help="bypass the run guard (24 h after the last successful run)")
     parser.add_argument("--sources", default="hn,remoteok,wwr,yc")
     parser.add_argument("--profile", type=Path, help="profile YAML (default candidate/profile.yaml)")
     parser.add_argument("--rescore", action="store_true",
@@ -432,10 +463,11 @@ def main(argv=None) -> int:
         return scheduler_command(args.files)
 
     load_dotenv(ROOT / ".env")
+    set_local_time_from_profile(args.profile or ROOT / "candidate" / "profile.yaml")
     (ROOT / "logs").mkdir(exist_ok=True)
     now = datetime.now(timezone.utc)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=[logging.FileHandler(ROOT / "logs" / f"{now.astimezone(PKT):%Y-%m-%d}.log",
+                        handlers=[logging.FileHandler(ROOT / "logs" / f"{now.astimezone(schedule.local_tz()):%Y-%m-%d}.log",
                                                       encoding="utf-8"), logging.StreamHandler()])
     conn = repo.connect(ROOT / "data" / "jobs.db")
     cfg = load_config()
@@ -511,11 +543,11 @@ def connect_google(conn, cfg: dict, profile: dict, context=None, alert=notify.al
 def alert_skipped_run(problem: str, cfg: dict, now: datetime,
                       marker: Path = ROOT / "data" / "claude_login_alert.txt", alert=notify.alert) -> bool:
     """A logged-out Claude CLI stops every run before it starts, so no run-level alert ever fires.
-    Push once per Karachi day (marker holds the date of the last push that got through). Passing
+    Push once per local day (marker holds the date of the last push that got through). Passing
     problems (no internet, a CLI timeout) are left to the next trigger without a push."""
     if "not logged in" not in problem:
         return False
-    today = now.astimezone(PKT).date().isoformat()
+    today = now.astimezone(schedule.local_tz()).date().isoformat()
     try:
         if marker.read_text(encoding="utf-8").strip() == today:
             return False
@@ -533,7 +565,7 @@ def record_crash(conn, cfg: dict, now: datetime, e: Exception, alert=notify.aler
     """Marks the run failed (so the 3-attempts-a-day limit applies) and pushes an alert you can act on:
     right away for an expired Google sign-in, otherwise on the last attempt of the day."""
     from outputs.gmail_client import NeedsSetup
-    run_id = now.astimezone(PKT).strftime("%Y%m%dT%H%M%S%z")
+    run_id = now.astimezone(schedule.local_tz()).strftime("%Y%m%dT%H%M%S%z")
     error = json.dumps([f"crash: {type(e).__name__}: {e}"])
     if conn.execute("UPDATE runs SET status='failed', finished_at=?, errors=? WHERE run_id=?",
                     (repo.iso(datetime.now(timezone.utc)), error, run_id)).rowcount == 0:
@@ -564,7 +596,7 @@ def run_trigger(executable: str = sys.executable) -> str:
 
 def prune_logs(log_dir: Path, keep_days: int, now: datetime) -> int:
     """Deletes daily logs (logs/YYYY-MM-DD.log) older than keep_days. Other files are left alone."""
-    cutoff = (now.astimezone(PKT) - timedelta(days=keep_days)).date().isoformat()
+    cutoff = (now.astimezone(schedule.local_tz()) - timedelta(days=keep_days)).date().isoformat()
     removed = 0
     for f in log_dir.glob("????-??-??.log"):
         if f.stem < cutoff:
@@ -578,7 +610,7 @@ def _run(conn, cfg, profile, args, now, live) -> int:
     log.info("run start: %s, %s%s, sources %s", "live" if live else "dry-run", run_trigger(),
              " (--force)" if args.force else "", args.sources)
     http = Http(cfg["http"], ROOT / "data" / "cache")
-    local = now.astimezone(PKT)
+    local = now.astimezone(schedule.local_tz())
     src = cfg["sources"]
     available = {
         "hn": lambda: hn_whos_hiring.fetch(http, local),

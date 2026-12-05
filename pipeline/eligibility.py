@@ -75,6 +75,12 @@ def _region_strict(fragments, text) -> bool:
     return any(re.search(p, text or "", re.I) for p in patterns)
 
 
+def _home_offset() -> float:
+    """The candidate's UTC offset in hours (profile utc_offset_hours)."""
+    from pipeline.schedule import local_tz
+    return local_tz().utcoffset(None).total_seconds() / 3600
+
+
 def _offset_range(text) -> tuple[int, int] | None:
     m = OFFSET_RANGE.search(text or "")
     if not m:
@@ -152,12 +158,12 @@ def evaluate(*, title: str, location_text: str | None, description: str, contact
     # ---- region and work authorization
     worldwide_desc = [x for x in p["worldwide"] if "global" not in x]
     worldwide = _any(p["worldwide"], loc) or _any(worldwide_desc, region_desc)
-    asia = _any(p["asia_ok"], loc) or _any(p["asia_ok"], region_desc)
+    asia = _any(p["home_region_ok"], loc) or _any(p["home_region_ok"], region_desc)
     other = _region_loc(p["other_region_words"], loc) or _region_strict(p["other_region_words"], region_desc)
     us = _region_loc(p["us_words"], loc) or _region_strict(p["us_words"], region_desc)
     rng = _offset_range(f"{loc} {region_desc}")
     if rng:
-        if rng[0] <= 5 <= rng[1]:
+        if rng[0] <= _home_offset() <= rng[1]:
             asia = True
         else:
             other = True
@@ -167,7 +173,7 @@ def evaluate(*, title: str, location_text: str | None, description: str, contact
         auth = True
 
     if worldwide or asia:
-        # An explicit Asia/Pakistan location (e.g. "Remote (Asia)") wins over a generic US visa
+        # An explicit home-region location (e.g. "Remote (Asia)") wins over a generic US visa
         # label: that label applies to the job's US locations. "Worldwide" + US auth stays unclear.
         if auth and not asia:
             return Eligibility("uncertain", "conflicting_signals", flags=flags)

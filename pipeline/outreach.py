@@ -12,22 +12,21 @@ from pathlib import Path
 from db import repo
 from outputs import drafts as gmail_drafts
 from outputs import sheets_tracker as st
-from pipeline import drafter, freshness, people as people_mod, resume_builder
+from pipeline import drafter, freshness, schedule, people as people_mod, resume_builder
 from pipeline import stack as stack_mod
 from pipeline.claude_cli import run_claude
 from schemas.ai_output import FormAnswer
 
 log = logging.getLogger(__name__)
-PKT = timezone(timedelta(hours=5))
 ROOT = Path(__file__).resolve().parent.parent
 TYPE = {"email": "direct_email", "portal": "application_brief", "network": "network_pitch"}
 CAP = {"email": "email_drafts", "portal": "portal_kits", "network": "linkedin_requests"}
 
 
 def _today_count(conn, table: str, outreach_type: str, now: datetime) -> int:
-    today = now.astimezone(PKT).date()
+    today = now.astimezone(schedule.local_tz()).date()
     rows = conn.execute(f"SELECT created_at FROM {table} WHERE outreach_type=?", (outreach_type,)).fetchall()
-    return sum(1 for r in rows if repo.parse_iso(r["created_at"]).astimezone(PKT).date() == today)
+    return sum(1 for r in rows if repo.parse_iso(r["created_at"]).astimezone(schedule.local_tz()).date() == today)
 
 
 def _cap(cfg, route) -> int:
@@ -146,9 +145,9 @@ def _created_today(conn, route: str, live: bool, now: datetime) -> int:
     if not live:
         return _today_count(conn, "dry_run_drafts", TYPE[route], now)
     if route == "network":
-        today = now.astimezone(PKT).date()
+        today = now.astimezone(schedule.local_tz()).date()
         rows = conn.execute("SELECT created_at FROM network WHERE is_pitch = 1").fetchall()
-        return sum(1 for r in rows if repo.parse_iso(r["created_at"]).astimezone(PKT).date() == today)
+        return sum(1 for r in rows if repo.parse_iso(r["created_at"]).astimezone(schedule.local_tz()).date() == today)
     return _today_count(conn, "applications", TYPE[route], now)
 
 
@@ -243,7 +242,7 @@ def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetim
         out["errors"].append(f"drafting failed: {result['error']}")
     if result.get("missing"):
         out["errors"].append(f"no draft returned for: {result['missing']}")
-    folder = report_dir / "dry-run" / now.astimezone(PKT).date().isoformat()
+    folder = report_dir / "dry-run" / now.astimezone(schedule.local_tz()).date().isoformat()
     by_key = {t["job_key"]: t for t in targets}
     standard = drafter.standard_fields(profile)
     counter = {"email": "drafts_created", "portal": "kits_created", "network": "pitches_created"}
