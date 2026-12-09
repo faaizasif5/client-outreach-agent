@@ -28,7 +28,8 @@ def test_template_has_slots_and_bank_has_own_bullets(latex):
     d, bank = latex
     tmpl = (d / "fullstack.tex.tmpl").read_text(encoding="utf-8")
     assert "%%SUMMARY%%" in tmpl and "%%BULLETS:example%%" in tmpl and "%%BULLETS:bookingapp%%" in tmpl
-    assert "%%SKILLS_CORE%%" in tmpl and r"\newcommand{\resumeItemListStart}" in tmpl   # preamble untouched
+    assert "{: %%SKILLS:0%%}" in tmpl and "{: %%SKILLS:1%%}" in tmpl
+    assert r"\newcommand{\resumeItemListStart}" in tmpl                             # preamble untouched
     assert r"\ifdefined\pdfgentounicode" in tmpl                                    # Tectonic-safe
     assert [b["plain"] for b in bank.values()][-1] == "Cut API latency by 30% with Redis caching."
 
@@ -100,3 +101,67 @@ def test_real_compile_is_one_page(latex, profile, cfg, tmp_path):
     d, bank = latex
     out = rb.build("k1", "fullstack", spec(), profile, cfg, tmp_path / "real", d, bank)
     assert out["status"] == "used", out["problems"]
+
+
+SWITCHED = r"""\documentclass{article}
+% \aitrue  -> the AI version (a comment: not the switch)
+\newif\ifai
+\aifalse
+\newcommand{\resumeClientProject}[2]{\item #1 #2}
+\begin{document}
+\section{Summary}
+\begin{itemize}
+\small{\item{
+\ifai
+% AI summary, later
+\else
+Engineer who ships.
+\fi
+}}
+\end{itemize}
+\section{Experience}
+\resumeSubHeadingListStart
+  \resumeClientProject{\textbf{Birchwood} $|$ \emph{Full Stack Developer | Next.js, NestJS}}{}
+  \resumeItemListStart
+    \resumeItem{Built a site builder.}
+  \resumeItemListEnd
+\resumeSubHeadingListEnd
+\section{Personal Project}
+\resumeSubHeadingListStart
+  \resumeProjectHeading{\textbf{PaperLens} $|$ \emph{FastAPI}}{\href{https://x.test/}{\underline{Live demo}}}
+  \resumeItemListStart
+    \resumeItem{Built a RAG app.}
+  \resumeItemListEnd
+\resumeSubHeadingListEnd
+\section{Technical Skills}
+\begin{itemize}
+  \small{\item{
+\ifai
+\else
+   \textbf{Languages \& Data}{: TypeScript, C\#, SQL} \
+   \textbf{AI}{: RAG, MCP}
+\fi
+  }}
+\end{itemize}
+\end{document}
+"""
+
+
+def test_switches_heading_commands_and_skill_lines():
+    p = rb.parse_resume(SWITCHED)
+    assert p["summary"] == "Engineer who ships."
+    assert "ifai" not in p["template"].split("begin{document}")[1]
+    assert list(p["sections"]) == ["birchwood", "paperlens"]            # not "Live demo" or "section1"
+    assert p["skills"] == [{"name": r"Languages \& Data", "items": ["TypeScript", r"C\#", "SQL"]},
+                           {"name": "AI", "items": ["RAG", "MCP"]}]
+    assert p["core"] == ["TypeScript", r"C\#", "SQL", "RAG", "MCP"]
+    assert rb.heading(r"\resumeClientProject{\textbf{\href{https://a.test/}{DeskMap}} $|$ \emph{Dev | Vue.js}}{}") == \
+        {"title": "DeskMap", "subtitle": "Dev | Vue.js"}
+    assert rb.heading(r"\resumeSubheading{Acme}{2024}{Engineer}{}") == {"title": "Acme", "subtitle": "Engineer"}
+
+
+def test_order_skills_moves_picks_to_the_front_of_their_own_line():
+    groups = [["TypeScript", "C#", "SQL"], ["RAG", "MCP"]]
+    assert rb.order_skills(groups, ["MCP", "SQL", "Rust"]) == [["SQL", "Rust", "TypeScript", "C#"], ["MCP", "RAG"]]
+    filled = rb.fill_skills("{: %%SKILLS:0%%} {: %%SKILLS:1%%}", [["C#", "R&D"], ["RAG"]])
+    assert filled == r"{: C\#, R\&D} {: RAG}"                          # escaped once, never twice

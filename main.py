@@ -4,7 +4,9 @@
     python main.py                    live: Gmail drafts + tracker sheet (needs outreach.live_enabled)
     python main.py label [files...]   read labels back from reports and print calibration
     python main.py setup-google       one-time OAuth + create the tracker sheet + upload resumes
+    python main.py update-resumes     resume PDFs changed: replace the Drive copies (links stay the same)
     python main.py scheduler off      pause the daily Windows task (on | off | status)
+    python main.py studio             resume studio: tailor a resume to a job description (local page)
 """
 import argparse
 import json
@@ -410,6 +412,33 @@ def setup_google(conn, profile: dict) -> str:
             f"(id saved to .env). Resumes uploaded: {uploaded or 'already uploaded'}.")
 
 
+def update_resumes(conn, profile: dict, api, now: datetime) -> str:
+    """Your resume PDFs changed: replace the Drive copies' contents (same files, so the tracker's
+    links keep working). Only PDFs changed since their last upload are sent."""
+    resumes = profile.get("resumes") or {}
+    updated, same, missing = [], [], []
+    for key, file_id, uploaded_at in conn.execute("SELECT resume_key, file_id, uploaded_at FROM drive_files"):
+        entry = resumes.get(key)
+        path = ROOT / entry["file"] if isinstance(entry, dict) and entry.get("file") else None
+        if not path or not path.is_file():
+            missing.append(key)
+            continue
+        changed = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
+        if changed <= datetime.fromisoformat(uploaded_at.replace("Z", "+00:00")):
+            same.append(key)
+            continue
+        api.update_pdf(file_id, path)
+        conn.execute("UPDATE drive_files SET uploaded_at = ? WHERE resume_key = ?", (repo.iso(now), key))
+        updated.append(key)
+    conn.commit()
+    parts = [f"Updated on Drive: {', '.join(updated) or 'none'}."]
+    if same:
+        parts.append(f"Unchanged since the last upload: {', '.join(same)}.")
+    if missing:
+        parts.append(f"No local PDF for: {', '.join(missing)} (check resumes in candidate/profile.yaml).")
+    return " ".join(parts)
+
+
 def send_digest(conn, gmail, run_id: str, ctx: dict, now: datetime, delivery: str = "send") -> None:
     """Daily digest to yourself as an HTML email (plain-text fallback). delivery 'draft' keeps the
     spec's original behaviour: a draft that replaces today's earlier digest draft."""
@@ -446,10 +475,21 @@ def scheduler_command(words: list) -> int:
     return 0
 
 
+def studio_command(args) -> int:
+    from webui import server
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    cfg = load_config()
+    profile = load_profile(path=args.profile)
+    apply_profile_overrides(cfg, profile)
+    key = server.studio_key(ROOT / "data" / "studio_key")   # gitignored; the same key after a restart
+    server.serve(server.Studio(cfg, profile, token=key), port=args.port, open_browser=not args.no_browser)
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Client outreach agent")
     parser.add_argument("command", nargs="?", default="run",
-                        choices=["run", "label", "setup-google", "yc-login", "scheduler"])
+                        choices=["run", "label", "setup-google", "update-resumes", "yc-login", "scheduler", "studio"])
     parser.add_argument("files", nargs="*", help="label: report files (default reports/*.md); "
                                                  "scheduler: on | off | status")
     parser.add_argument("--dry-run", action="store_true", help="drafts/kits to reports/dry-run/, no Google calls")
@@ -458,9 +498,13 @@ def main(argv=None) -> int:
     parser.add_argument("--profile", type=Path, help="profile YAML (default candidate/profile.yaml)")
     parser.add_argument("--rescore", action="store_true",
                         help="re-score already evaluated fresh jobs (model comparison; uses a Claude call)")
+    parser.add_argument("--port", type=int, default=8765, help="studio: local port (another free one if taken)")
+    parser.add_argument("--no-browser", action="store_true", help="studio: print the link, don't open a browser")
     args = parser.parse_args(argv)
     if args.command == "scheduler":   # the Windows task only; manual runs keep working
         return scheduler_command(args.files)
+    if args.command == "studio":      # manual resume studio (spec 11b): no pipeline, no Google, no database
+        return studio_command(args)
 
     load_dotenv(ROOT / ".env")
     set_local_time_from_profile(args.profile or ROOT / "candidate" / "profile.yaml")
@@ -486,6 +530,10 @@ def main(argv=None) -> int:
     apply_profile_overrides(cfg, profile)
     if args.command == "setup-google":
         print(setup_google(conn, profile))
+        return 0
+    if args.command == "update-resumes":
+        ctx = google_context(conn, profile, interactive=True)
+        print(update_resumes(conn, profile, ctx["sheets"], now))
         return 0
 
     live = not args.dry_run

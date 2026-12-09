@@ -230,6 +230,9 @@ candidate/profile.yaml
 candidate/resumes/
 candidate/latex/
 candidate/bullets.yaml
+candidate/projects.yaml
+candidate/projects.yaml.bak
+candidate/studio_bullets.yaml
 snapshots/
 applications/
 logs/

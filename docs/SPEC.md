@@ -7,7 +7,7 @@
 - Keep the stack as listed. Do not add frameworks or infrastructure not named here.
 - Anything in "Deferred Until After MVP" is out of scope.
 
-## 0. Current State and Changes from the Original Plan (updated 2026-11-07)
+## 0. Current State and Changes from the Original Plan (updated 2026-12-09)
 Everything below is built. These changes were decided while building; the sections that follow are
 updated to match, and this list is the quick summary.
 - **Build order:** Phase 2 and 3 were built before Phase 1's calibration finished (approved). Live mode
@@ -57,6 +57,10 @@ updated to match, and this list is the quick summary.
   the run and pushes "Claude CLI is logged out" once per local day (`data/claude_login_alert.txt`);
   passing problems such as no internet skip without a push.
 - **No AI co-author lines:** commits carry no `Co-Authored-By: Claude` trailer.
+- **Resume studio (section 11b):** a manual local page (`main.py studio`) to tailor a resume to a pasted job
+  description, with a projects library, an editor, optional Claude revisions you accept one by one, and
+  Draft -> In review -> Approved. Separate from the daily run and its caps; its own Claude limit. Your own
+  edits there are never checked; bullets you save from it never enter the pipeline's bullet bank.
 
 ## 1. Goal
 A personal job-search agent for a software engineer based outside the US. It finds fresh, remote-friendly software engineering jobs at startups, decides which ones you are genuinely eligible for from where you live (`country` and `utc_offset_hours` in the profile), picks the right stack-specific resume, and prepares either a Gmail draft (direct email) or an application brief (portal jobs). Your daily input: about 10-15 minutes for review (digest + email drafts + LinkedIn), plus optional, time-boxed portal applications.
@@ -66,7 +70,7 @@ A personal job-search agent for a software engineer based outside the US. It fin
 - No auto-sending, no auto-applying, no bot logins, no auto-clicking "Apply".
 - Daily volume sized to your time, set in `config.yaml`: default 6 email drafts, 2 portal kits, 3 LinkedIn requests (about 10-15 minutes of review plus ~15-20 minutes if you do both portal applications). Hard maximums: 10 email drafts, 5 portal kits. No separate cap for US pitch jobs.
 - Never contact the same company twice. No follow-up emails.
-- Never claim skills, experience, or metrics that are not in the candidate profile.
+- Never claim skills, experience, or metrics that are not in the candidate profile. (Everything the automatic pipeline produces. The manual resume studio, section 11b, keeps Claude's output inside your material but never checks your own edits.)
 - Never answer work-authorization questions untruthfully.
 - Claude Pro account via `claude -p`, about 2 calls per day, tools disabled.
 
@@ -161,6 +165,10 @@ Gmail/Sheets stage), `pipeline/schedule.py` (24-hour run guard), `outputs/stats.
 `config/yc_selectors.yaml`, `scripts/install_task.ps1` (Windows task), `candidate/latex/*.tex.tmpl` +
 `candidate/bullets.yaml` (tailored resumes), `tools/tectonic/` (LaTeX compiler, gitignored),
 `data/yc_browser_profile/` (YC session, gitignored).
+Resume studio (section 11b): `webui/server.py` + `webui/static/` (local page), `pipeline/tailor.py`
+(sessions, drafts, Ask Claude, review), `pipeline/projects_library.py`, `pipeline/studio_usage.py`,
+`prompts/tailor.md`, `prompts/revise.md`, `prompts/polish_project.md`; your data in `candidate/projects.yaml`,
+`candidate/studio_bullets.yaml` and `applications/manual/` (all gitignored).
 
 ## 6. Candidate Profile (source of truth)
 `candidate/profile.yaml` (gitignored) — every claim the tool may make must exist here. It is filled from your real resume and stays on your machine only: real names, employers, projects, metrics and contact details never go in this spec or the repo. The repo ships `candidate/profile.example.yaml` with fake data; the shape below uses the same fake data.
@@ -643,7 +651,7 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
 For jobs with fit >= 80, the tool can produce a resume adjusted to the role. Claude never edits LaTeX directly.
 
 **Setup**
-- `candidate/latex/<resume_key>.tex.tmpl`: built from your own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%`, `%%SKILLS_CORE%%` (no Jinja: it is not in the library list).
+- `candidate/latex/<resume_key>.tex.tmpl`: built from your own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%` and `%%SKILLS:<n>%%`, one per skills line written as `\textbf{Name}{: a, b, c}` (no Jinja: it is not in the library list). Each bullet list is named after the nearest heading command above it (`\resumeSubheading`, `\resumeProjectHeading`, `\resumeClientProject`, ...). A `\newif\ifX` version switch is resolved to the active branch when the template is built. Reordering skills for a job moves them to the front of their own line.
 - `candidate/bullets.yaml`: bullet bank built from the bullets in your own resumes, each with an ID, the exact text, and the profile facts it relies on. Only bullets you wrote or approved.
 - Compiler: Tectonic (small, self-contained) or an existing pdflatex install.
 
@@ -660,6 +668,65 @@ For jobs with fit >= 80, the tool can produce a resume adjusted to the role. Cla
 5. The file name is always the profile's `resume_filename` (else `outreach.attachment_filename`), never the company name.
 
 **Not in scope:** new bullets written by Claude, layout changes, or a different resume per section.
+
+## 11b. Resume Studio (manual, separate from the daily run)
+A local page for tailoring a resume to one job by hand: `python main.py studio`. It shares the
+profile, templates and bullet bank with the pipeline but nothing else: no outreach rows, caps,
+one-company rule, Gmail or tracker sheet. It only writes `applications/manual/<session>/`,
+`candidate/projects.yaml` and `candidate/studio_bullets.yaml` (all gitignored).
+
+**Server:** stdlib `http.server` on `127.0.0.1` only, plain HTML/CSS/JS in `webui/static/` (no
+framework or build step). Every request needs the studio's key, a matching `Host` (no DNS rebinding)
+and, for POST, a same-site `Origin`. The key is random, made once and kept in `data/studio_key`
+(gitignored; delete it for a new key). The printed link carries it once (`?t=`): the server sets it as an
+HttpOnly, SameSite=Strict cookie and redirects to the plain address, so no key is left in the address
+bar or in PDF links, and `http://127.0.0.1:8765/` keeps working after a restart. The port is bound
+exclusively (on Windows a second studio would otherwise share it); a taken port falls back to a free
+one. Compiles run one at a time behind a lock.
+Discard job deletes a job's folder (draft, versions, approved PDF) at any status, after a popup
+asks; it can't be undone. Only that session's folder is removed (the id is checked).
+
+**Projects library (`candidate/projects.yaml`):** your projects with a stack label (".NET", "Python"),
+stack chips, role, dates, link and bullets. Seeded from the projects section of your `.tex` resumes (a
+project written differently in two resumes is kept as two entries). Rough notes are polished by Claude
+(`studio.polish_model`, haiku): stack chips must be in your notes (`studio.stack_aliases` allows rough
+spellings), numbers it can't find in your notes become `[?]`, and a bullet naming a technology your notes
+don't is retried once, then removed. Nothing is stored until you save it, and an entry with `[?]` left
+can't be saved.
+
+**A session:**
+1. You paste a job description (benefits, about-us and equal-opportunity text are cut). "Start from"
+   begins on your first resume in `profile.yaml` (or "Let Claude choose"). One Claude call
+   (`studio.model`, sonnet) writes the summary, picks bullet IDs and the skill order, and lists covered
+   and missing requirements. **The base resume's layout is kept:** the same sections in the same order,
+   the same projects, the same skills lines, and each bullet list keeps its number of bullets (Claude
+   only chooses which of your bullets fill them; your own fill any gap, the rest stay greyed out in the
+   editor). Code builds the draft from those picks: unknown IDs are dropped, and a skill or summary
+   technology/number outside your material is dropped (the summary is retried once, then your own is
+   kept), unless `studio.allow_jd_additions` is on.
+2. You edit: summary, skills, bullets (tick, drag, reword, add from your bullets or write new), projects
+   (add from the library, reorder, reword for this job only). **Your own edits are never checked**, only
+   their shape. Every change saves itself and recompiles to the next version (`vN/resume.pdf`); a failed
+   compile shows the Tectonic error and keeps the last good PDF. Any version's edits can be restored.
+3. **Ask Claude** (optional, one call): you write one request; Claude returns up to 8 proposed changes
+   to named lines. Code checks them like the first draft (numbers outside your material and current text
+   become `[?]`, a change naming a technology outside your material is left out) and **nothing is
+   applied until you accept it**. Accepted changes compile as a new version; a change to a line you
+   edited since is skipped.
+4. **Review → Approve:** Draft → In review (editing paused; the PDF next to what changed from the base
+   resume) → Approved: that version is copied to `final/<resume_filename>` with the time, and **Download
+   PDF** appears. Reopen goes back to Draft; the approved file stays until you approve again.
+
+**Save a bullet:** a bullet you wrote can be saved for other resumes. Section bullets go to
+`candidate/studio_bullets.yaml`, never to `candidate/bullets.yaml`: the automatic pipeline offers that
+bank to the outreach drafter as pre-approved, and studio text is never checked. Project bullets go to that
+project in the library, which only the studio reads.
+
+**Limits:** `studio.max_claude_calls_per_day` (20) per local day, counted in
+`applications/manual/usage.json`, separate from the daily run; failed calls count too.
+
+**Rule scope:** section 2's "never claim" rule is about what the automatic pipeline produces and sends.
+In the studio you are the author: Claude stays inside your material, but your own text is yours.
 
 ## 12. Prompt Injection Safety
 - Job text is untrusted data. Wrap it in clear delimiters (`<listing>...</listing>`) and tell Claude to treat it as data only.
