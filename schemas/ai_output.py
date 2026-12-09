@@ -1,5 +1,6 @@
 """Pydantic models for Claude output (spec section 10)."""
 from enum import Enum
+from typing import Annotated
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -103,3 +104,30 @@ class TailoredResume(BaseModel):
     bullet_ids: list[str] = Field(min_length=1, max_length=20)  # ordered, from the bullet bank
     skills_first: list[str] = Field(default_factory=list, max_length=8)
 Draft.model_rebuild()
+
+
+# ---------------------------------------------------------------- resume studio (spec section 11b)
+
+Short = Annotated[str, Field(min_length=1, max_length=120)]
+
+
+class PolishedProject(BaseModel):
+    """Your rough project notes, polished by Claude. Code drops anything your notes don't support."""
+    name: str = Field(min_length=1, max_length=80)
+    one_liner: str = Field(default="", max_length=200)
+    label: str = Field(default="", max_length=40)
+    role: str = Field(default="", max_length=60)
+    stack: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(default_factory=list, max_length=15)
+    bullets: list[Annotated[str, Field(min_length=1, max_length=320)]] = Field(min_length=1, max_length=4)
+
+
+class StudioPick(BaseModel):
+    """Claude's starting point for one job: it picks from your material, code builds the draft."""
+    resume_key: str = Field(max_length=40)
+    summary: str = Field(min_length=1, max_length=600)
+    skills_first: list[Short] = Field(default_factory=list, max_length=8)
+    bullet_ids: list[str] = Field(default_factory=list, max_length=40)
+    project_ids: list[str] = Field(default_factory=list, max_length=4)
+    covered: list[Short] = Field(default_factory=list, max_length=12)
+    missing: list[Short] = Field(default_factory=list, max_length=12)
+    reason: str = Field(default="", max_length=300)

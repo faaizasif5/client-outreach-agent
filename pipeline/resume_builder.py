@@ -33,6 +33,30 @@ def escape(text: str) -> str:
     return "".join(LATEX_SPECIAL.get(c, c) for c in text)
 
 
+def markup_to_latex(text: str) -> str:
+    """Studio text -> LaTeX: everything escaped, **bold** becomes \\textbf{bold}."""
+    parts = (text or "").split("**")
+    if len(parts) % 2 == 0:            # an unmatched ** is kept as literal text
+        parts[-2:] = [parts[-2] + "**" + parts[-1]]
+    return "".join(f"\\textbf{{{escape(p)}}}" if i % 2 and p else escape(p) for i, p in enumerate(parts))
+
+
+LATEX_UNESCAPE = [(r"\textbackslash{}", "\\"), (r"\textasciitilde{}", "~"), (r"\textasciicircum{}", "^"),
+                  (r"\&", "&"), (r"\%", "%"), (r"\$", "$"), (r"\#", "#"), (r"\_", "_"), (r"\{", "{"),
+                  (r"\}", "}"), ("$|$", "|")]
+
+
+def latex_to_markup(latex: str) -> str:
+    """LaTeX from your .tex files -> studio text (bold kept as **bold**, links as their text)."""
+    s = latex or ""
+    s = re.sub(r"\\href\{[^}]*\}\{([^}]*)\}", r"\1", s)
+    s = re.sub(r"\\textbf\{([^{}]*)\}", r"**\1**", s)
+    s = re.sub(r"\\(emph|textit|underline|small)\{([^{}]*)\}", r"\2", s)
+    for old, new in LATEX_UNESCAPE:
+        s = s.replace(old, new)
+    return re.sub(r"\s+", " ", s).strip()
+
+
 def _balanced(s: str, start: int) -> int:
     """Index just past the brace group that opens at s[start] == '{'."""
     depth = 0

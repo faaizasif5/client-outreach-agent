@@ -56,6 +56,15 @@ def isolated_resume_templates(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def isolated_studio(tmp_path, monkeypatch):
+    """Never read or write the real projects library, studio sessions or studio usage in tests."""
+    from pipeline import projects_library, studio_usage, tailor
+    monkeypatch.setattr(projects_library, "PROJECTS", tmp_path / "studio" / "projects.yaml")
+    monkeypatch.setattr(tailor, "MANUAL_DIR", tmp_path / "studio" / "manual")
+    monkeypatch.setattr(studio_usage, "USAGE_FILE", tmp_path / "studio" / "usage.json")
+
+
+@pytest.fixture(autouse=True)
 def never_call_real_claude(monkeypatch):
     """Any test that reaches the real `claude` subprocess fails (tests that check the wrapper
     replace claude_cli._run themselves)."""
