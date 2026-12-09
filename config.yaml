@@ -294,7 +294,6 @@ studio:                        # spec 11b: the manual resume studio (main.py stu
   max_claude_calls_per_day: 20 # the studio's own cap, separate from the pipeline's calls
   jd_chars: 6000               # job description kept after dropping benefits / about-us / EEO text
   top_projects: 6              # projects (ranked by stack) Claude sees for a job
-  max_projects: 4              # projects on one resume
   allow_jd_additions: false    # true: Claude may list job-description skills that aren't in your material
   stack_aliases:               # standard name -> how your rough notes may write it (regex, case-insensitive)
     ASP.NET Core: ['asp\.?net( core)?', 'dot ?net core', '\.net core', 'net core']
@@ -318,6 +317,7 @@ studio:                        # spec 11b: the manual resume studio (main.py stu
     Django REST Framework: ['\bdrf\b', 'django rest( framework)?']
     GitHub Actions: ['github actions', 'gh actions']
     Tailwind CSS: ['tailwind( ?css)?']
+    REST APIs: ['\bapis?\b', '\brest\b']
 yc:
   repair_model: sonnet         # only used when the scraper is broken (max once a week)
 digest:

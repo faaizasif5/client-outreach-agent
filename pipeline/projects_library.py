@@ -22,7 +22,7 @@ PROJECTS = ROOT / "candidate" / "projects.yaml"
 POLISH_PROMPT = ROOT / "prompts" / "polish_project.md"
 PLACEHOLDER = re.compile(r"\[\?[^\]]*\]")
 NUMBER = re.compile(r"\d+(?:[.,]\d+)?")
-FIELDS = ("name", "one_liner", "label", "role", "stack", "bullets", "link", "dates", "notes", "polished_at",
+FIELDS = ("name", "one_liner", "label", "role", "stack", "bullets", "link", "link_text", "dates", "notes", "polished_at",
           "imported_from")
 PROJECT_SECTION = re.compile(r"\\section\{[^}]*Project[^}]*\}\s*\\resumeSubHeadingListStart", re.I)
 
@@ -119,14 +119,23 @@ def _arg(s: str, pos: int) -> tuple[str, int]:
     return s[start + 1:end - 1], end
 
 
+def _url(link: str) -> str:
+    return link.replace("%", chr(92) + "%").replace("#", chr(92) + "#")
+
+
 def heading_latex(p: dict) -> str:
+    """The project's heading. With link_text the link goes on the right ("Live demo"), as some resumes
+    lay it out; without it the project name is the link."""
     name = rb.escape(p.get("name", ""))
-    link = p.get("link")
-    title = (f"\\textbf{{\\href{{{link.replace('%', chr(92) + '%').replace('#', chr(92) + '#')}}}{{{name}}}}}"
-             if link else f"\\textbf{{{name}}}")
+    link, link_text = p.get("link"), p.get("link_text")
+    title = f"\\textbf{{\\href{{{_url(link)}}}{{{name}}}}}" if link and not link_text else f"\\textbf{{{name}}}"
     detail = " | ".join(x for x in (rb.escape(p.get("role", "")), rb.escape(", ".join(p.get("stack") or []))) if x)
     middle = f" $|$ \\emph{{{detail}}}" if detail else ""
-    return f"\\resumeProjectHeading{{{title}{middle}}}{{{rb.escape(p.get('dates', ''))}}}"
+    right = rb.escape(p.get("dates", ""))
+    if link and link_text:
+        demo = f"\\href{{{_url(link)}}}{{\\underline{{{rb.escape(link_text)}}}}}"
+        right = f"\\small{{{right} $|$ {demo}}}" if right else f"\\small{demo}"
+    return f"\\resumeProjectHeading{{{title}{middle}}}{{{right}}}"
 
 
 def item_latex(item: dict) -> str:
@@ -145,8 +154,15 @@ def project_latex(p: dict, bullets: list[dict]) -> str:
     return "\n".join(out)
 
 
-def parse_project_headings(tex: str) -> list[dict]:
-    """Projects written in a .tex file: \\resumeProjectHeading{...}{dates} + its bullet list."""
+def parse_project_headings(tex: str, macros: dict | None = None) -> list[dict]:
+    """Projects written in a .tex file: \\resumeProjectHeading{...}{dates or a link} + its bullet list.
+    macros: your \\newcommand{\\x}{url} shortcuts, so a link written as \\href{\\x}{...} keeps its URL."""
+    macros = macros or {}
+
+    def expand(url: str) -> str:
+        url = url.strip()
+        return macros.get(url[1:], url) if url.startswith("\\") else url
+
     found, pos = [], 0
     while True:
         i = tex.find(r"\resumeProjectHeading", pos)
@@ -163,9 +179,15 @@ def parse_project_headings(tex: str) -> list[dict]:
         block = tex[after:nxt if nxt != -1 else len(tex)]
         lst = re.search(r"\\resumeItemListStart(.*?)\\resumeItemListEnd", block, re.S)
         bullets = [{"text": rb.latex_to_markup(b), "latex": b} for b in (rb._items(lst.group(1)) if lst else [])]
+        link, link_text = (expand(link_m.group(1)) if link_m else ""), ""
+        right_m = re.search(r"\\href\{([^}]*)\}\{((?:[^{}]|\{[^{}]*\})*)\}", dates)
+        if right_m:          # a link on the right ("Live demo"), not on the name
+            link, link_text = expand(right_m.group(1)), rb.latex_to_markup(right_m.group(2))
+            dates = dates[:right_m.start()] + dates[right_m.end():]
+        dates = re.sub(r"\\(small|footnotesize|scriptsize|normalsize)(?![A-Za-z])|\$\|\$", " ", dates)
         found.append({"name": rb.latex_to_markup(name), "role": role.strip(),
                       "stack": [s.strip() for s in stack_text.split(",") if s.strip()],
-                      "link": link_m.group(1) if link_m else "", "dates": rb.latex_to_markup(dates),
+                      "link": link, "link_text": link_text, "dates": rb.latex_to_markup(dates),
                       "bullets": bullets})
         pos = after
 
@@ -198,7 +220,8 @@ def seed_from_templates(latex_dir: Path | None = None, path: Path | None = None)
         span = projects_section(tex)
         if not span:
             continue
-        for p in parse_project_headings(tex[span[0]:span[1]]):
+        macros = dict(re.findall(r"\\newcommand\{\\([A-Za-z]+)\}\{([^{}#]*)\}", tex))
+        for p in parse_project_headings(tex[span[0]:span[1]], macros):
             if not p["name"]:
                 continue
             entry = clean_entry(p)
@@ -275,7 +298,6 @@ def check_polished(p: PolishedProject, notes: str, cfg: dict) -> tuple[dict, lis
         else:
             shown.append(f"dropped {chip} from the stack: your notes don't mention it")
     note_numbers = set(NUMBER.findall(notes))
-    note_techs = set(stack.extract(notes, cfg))
     bullets = []
     for b in p.bullets:
         def fix(m):
@@ -284,7 +306,7 @@ def check_polished(p: PolishedProject, notes: str, cfg: dict) -> tuple[dict, lis
             shown.append(f"replaced {m.group(0)} with [?]: your notes don't give that number")
             return "[?]"
         text = NUMBER.sub(fix, b)
-        extra += [t for t in stack.extract(text, cfg) if t not in note_techs and t not in extra]
+        extra += [t for t in stack.extract(text, cfg) if t not in extra and not supported(t, notes, cfg)]
         bullets.append({"text": text})
     entry = {"name": p.name, "one_liner": p.one_liner, "label": p.label, "role": p.role,
              "stack": chips, "bullets": bullets}

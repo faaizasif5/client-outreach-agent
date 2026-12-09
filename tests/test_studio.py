@@ -155,6 +155,10 @@ def test_polish_retries_once_when_bullets_name_new_technology(cfg):
     assert len(run.calls) == 2 and "kubernetes" in run.calls[1]["prompt"].lower()
     assert out["project"]["bullets"] == [{"text": "Built it in ASP.NET Core."}]
 
+    run = fake_run({"name": "Inventory API", "stack": ["ASP.NET Core"], "bullets": ["Built a REST API in ASP.NET Core."]})
+    out = plib.polish(NOTES, cfg, run=run, now=NOW)                 # "api" in the notes supports "REST API"
+    assert len(run.calls) == 1 and out["project"]["bullets"] == [{"text": "Built a REST API in ASP.NET Core."}]
+
     run = fake_run(bad, bad)                                        # still wrong: that bullet is removed
     out = plib.polish(NOTES, cfg, run=run, now=NOW)
     assert out["project"]["bullets"] == [{"text": "Used SQL Server."}]
@@ -186,7 +190,7 @@ def test_render_uses_your_edits_and_drops_empty_lists(latex):
     exp[0]["text"] = "Shipped **12** features & more"               # your edit: unchecked
     exp[1]["included"] = False
     draft["projects"] = [tailor.project_ref("inventory-api", plib.load())]
-    draft["skills"] = ["C#", "Python"]
+    draft["skills"][0]["items"] = ["C#", "Python"]
     tex = tailor.render_draft(draft)
     assert r"Shipped \textbf{12} features \& more" in tex and "Worked with Django" not in tex
     assert "Inventory API" in tex and "BookingApp" not in tex
@@ -216,15 +220,31 @@ def test_generate_keeps_claude_inside_your_material(latex, cfg, profile):
                           run=run, now=NOW)
     d = out["draft"]
     assert [i["bank_id"] for i in d["sections"]["example"]] == ["example-2", "example-1"]
-    assert [i["included"] for i in d["sections"]["example"]] == [True, False]
-    assert [p["id"] for p in d["projects"]] == ["inventory-api"]
-    assert d["skills"][:2] == ["C#", "Django"] and "Kubernetes" not in d["skills"]
+    assert [i["included"] for i in d["sections"]["example"]] == [True, True]   # still 2 bullets, Claude's first
+    base = tailor.default_draft("fullstack")
+    assert [p["id"] for p in d["projects"]] == [p["id"] for p in base["projects"]]   # projects never swapped
+    assert [g["name"] for g in d["skills"]] == [g["name"] for g in base["skills"]]
+    assert d["skills"][0]["name"] == "Core" and d["skills"][0]["items"][:2] == ["C#", "Django"]
+    assert "Kubernetes" not in tailor.flat_skills(d["skills"]) and d["skills"][1]["items"] == ["AWS", "Docker"]
     assert d["summary"]["text"] == PICK["summary"]
-    assert any("nope-1" in n for n in out["notes"]) and any("made-up" in n for n in out["notes"])
+    assert any("nope-1" in n for n in out["notes"]) and any("kept the base resume's projects" in n for n in out["notes"])
     assert out["match"]["missing"] == ["Kubernetes"]
     assert "free lunch" not in run.calls[0]["prompt"]                # benefits trimmed
     assert "inventory-api [.NET]" in run.calls[0]["prompt"]
+    assert "section example: 2 bullets on the resume" in run.calls[0]["prompt"]
     assert run.calls[0]["model"] == "sonnet" and run.calls[0]["effort"] == "medium"
+
+
+def test_the_base_layout_is_kept_whatever_claude_picks(latex, cfg, profile):
+    """More or fewer bullets than the resume has: the slot count stays, your own bullets fill gaps."""
+    plib.seed_from_templates(latex)
+    base = tailor.default_draft("fullstack")
+    slots = sum(i["included"] for i in base["sections"]["example"])
+    for ids in (["example-2"], ["example-2", "example-1", "example-2"]):
+        out = tailor.generate("Python job", cfg, profile, run=fake_run(dict(PICK, bullet_ids=ids)), now=NOW)
+        shown = [i["bank_id"] for i in out["draft"]["sections"]["example"] if i["included"]]
+        assert len(shown) == slots and shown[0] == "example-2"
+        assert list(out["draft"]["sections"]) == list(base["sections"])
 
 
 def test_generate_with_jd_additions_on_keeps_their_skills(latex, cfg, profile):
@@ -232,7 +252,7 @@ def test_generate_with_jd_additions_on_keeps_their_skills(latex, cfg, profile):
     plib.seed_from_templates(latex)
     plib.save_project(DOTNET)
     out = tailor.generate("C# and Kubernetes", cfg, profile, run=fake_run(PICK), now=NOW)
-    assert "Kubernetes" in out["draft"]["skills"]
+    assert "Kubernetes" in out["draft"]["skills"][0]["items"]
 
 
 def test_invented_summary_is_retried_then_replaced_by_yours(latex, cfg, profile):
@@ -332,3 +352,166 @@ def test_real_compile_of_a_studio_draft(latex, cfg, profile):
     s = tailor.new_session("C# and Django", cfg, profile, company="Real", run=fake_run(PICK), now=NOW)
     v = s["versions"][0]
     assert v["error"] is None and v["pages"] == 1, v
+
+
+# ---------------------------------------------------------------- editor support (phase 3)
+
+def test_material_lists_sections_with_titles_and_bank_bullets(latex):
+    plib.seed_from_templates(latex)
+    mat = tailor.material("fullstack")
+    sec = mat["sections"][0]
+    assert sec["id"] == "example" and sec["title"] == "Example Software House" and sec["subtitle"] == "Software Engineer"
+    assert [b["bank_id"] for b in sec["bank"]] == ["example-1", "example-2"]
+    assert all(s["id"] != "bookingapp" for s in mat["sections"])      # project bullets come from the library
+    assert list(mat["projects"]) == ["bookingapp"] and mat["has_projects_section"]
+
+
+def test_clean_draft_keeps_your_text_and_drops_unknown_keys(latex):
+    plib.seed_from_templates(latex)
+    d = tailor.default_draft("fullstack")
+    d["sections"]["example"][0].update(text="Anything I like, 500% & more", _focus=True)
+    d["projects"][0]["_open"] = True
+    out = tailor.clean_draft(d)
+    assert out["sections"]["example"][0]["text"] == "Anything I like, 500% & more"
+    assert "_focus" not in out["sections"]["example"][0] and "_open" not in out["projects"][0]
+    for bad in ({"resume_key": "x"}, dict(d, sections=[]), dict(d, projects=[{"bullets": []}]),
+                dict(d, summary={"text": 5})):
+        with pytest.raises(tailor.StudioError):
+            tailor.clean_draft(bad)
+
+
+def test_switch_base_keeps_summary_and_skills(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    shutil.copy(latex / "fullstack.tex", latex / "backend.tex")
+    rb.build_templates(latex, rb.BULLETS, profile)
+    s = tailor.new_session("job", cfg, profile, company="A", resume_key="fullstack", run=fake_run(PICK),
+                           compile_fn=fake_compile(), now=NOW)
+    s["draft"]["summary"]["text"] = "Mine."
+    s["draft"]["skills"][0]["items"] = ["Redis", "Rust", "Django"]   # Rust: added by you, not on backend
+    s["draft"]["sections"]["example"] = []
+    tailor.switch_base(s, "backend")
+    assert s["draft"]["resume_key"] == "backend" and s["draft"]["summary"]["text"] == "Mine."
+    assert s["draft"]["skills"][0]["items"][:2] == ["Redis", "Django"]           # your order, that resume's skills
+    assert "Rust" not in tailor.flat_skills(s["draft"]["skills"]) and len(s["draft"]["sections"]["example"]) == 2
+    with pytest.raises(tailor.StudioError):
+        tailor.switch_base(s, "nope")
+
+
+# ---------------------------------------------------------------- Ask Claude, your bullets, review (phase 4)
+
+REVISION = {"note": "Leaned on Django.", "changes": [
+    {"target": "summary", "text": "Django engineer with 47 shipped APIs.", "why": "job is Django-heavy"},
+    {"target": "b:example:2", "text": "Shipped **Django** features for 5 client projects.", "why": "names the stack"},
+    {"target": "skills:1", "text": "Django, Kubernetes, Vue.js", "why": "Django first"},
+    {"target": "b:example:new", "text": "Ran Kubernetes clusters for client apps.", "why": "job wants it"},
+    {"target": "b:nope:1", "text": "Anything.", "why": ""}]}
+
+
+def _session(cfg, profile):
+    return tailor.new_session("Django and Vue role", cfg, profile, company="Acme", resume_key="fullstack",
+                              run=fake_run(PICK), compile_fn=fake_compile(), now=NOW)
+
+
+def test_ask_claude_proposes_checked_changes_and_applies_nothing(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    s = _session(cfg, profile)
+    before = s["draft"]
+    run = fake_run(REVISION)
+    prop = tailor.revise(s, "Lean on Django", cfg, profile, run=run, now=NOW)
+    assert "<request>\nLean on Django\n</request>" in run.calls[0]["prompt"]
+    assert "b:example:2: Shipped features for 5 client projects." in run.calls[0]["prompt"]
+    by = {c["target"]: c for c in prop["changes"]}
+    assert set(by) == {"summary", "b:example:2", "skills:1"}
+    assert by["summary"]["after"] == "Django engineer with [?] shipped APIs."        # 47 isn't in your material
+    assert by["b:example:2"]["before"] == "Shipped features for 5 client projects."  # 5 is
+    assert by["skills:1"]["after"] == "Django, Vue.js" and by["skills:1"]["label"] == "Skills: Core"
+    assert any("Kubernetes" in d for d in prop["dropped"]) and any("unknown line" in d for d in prop["dropped"])
+    assert tailor.load_session(s["id"])["proposal"]["note"] == "Leaned on Django."
+    assert s["draft"] == before                                                      # nothing applied yet
+    assert studio_usage.today(NOW)["calls"] == 2
+
+
+def test_apply_accepted_changes_and_skip_lines_you_changed_since(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    s = _session(cfg, profile)
+    prop = tailor.revise(s, "Lean on Django", cfg, profile, run=fake_run(REVISION), now=NOW)
+    ids = {c["target"]: c["id"] for c in prop["changes"]}
+    skipped = tailor.apply_proposal(s, [ids["b:example:2"], ids["skills:1"]])
+    item = s["draft"]["sections"]["example"][1]
+    assert skipped == [] and s["proposal"] is None and item["included"]      # a hidden line you accept shows again
+    assert item["text"] == "Shipped **Django** features for 5 client projects." and "latex" not in item
+    assert s["draft"]["skills"][0]["items"] == ["Django", "Vue.js"] and s["draft"]["skills"][1]["items"] == ["AWS", "Docker"]
+    assert "Django engineer" not in s["draft"]["summary"]["text"]                    # not accepted
+    assert r"\textbf{Django}" in tailor.render_draft(s["draft"])
+
+    tailor.revise(s, "again", cfg, profile, run=fake_run(REVISION), now=NOW)
+    s["draft"]["summary"]["text"] = "I rewrote this myself."
+    stale = next(c["id"] for c in s["proposal"]["changes"] if c["target"] == "summary")
+    assert tailor.apply_proposal(s, [stale]) == []                                   # summary has no 'before' check
+    tailor.revise(s, "again", cfg, profile, run=fake_run({"changes": [
+        {"target": "b:example:1", "text": "Built Django apps every day."}]}), now=NOW)
+    s["draft"]["sections"]["example"][0]["text"] = "My own words."
+    assert tailor.apply_proposal(s, [1]) == ["Example Software House, bullet 1"]
+    with pytest.raises(tailor.StudioError):
+        tailor.apply_proposal(s, [1])                                                # nothing left to apply
+
+
+def test_ask_claude_only_while_editing(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    s = _session(cfg, profile)
+    with pytest.raises(tailor.StudioError):
+        tailor.revise(s, "  ", cfg, profile, run=fake_run(REVISION))
+    tailor.to_review(s)
+    with pytest.raises(tailor.StudioError):
+        tailor.revise(s, "Lean on Django", cfg, profile, run=fake_run(REVISION))
+
+
+def test_saved_bullets_stay_out_of_the_pipelines_bank(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    pipeline_bank = rb.load_bank()
+    bid = tailor.save_to_bank("example", "Wrote **Rust** tools for 3 teams.")
+    assert bid == "example-s1" and tailor.save_to_bank("example", "Wrote **Rust** tools for 3 teams.") == bid
+    assert tailor.save_to_bank("example", "Shipped features for 5 client projects.") == "example-1"   # already there
+    assert rb.load_bank() == pipeline_bank                                            # automatic pipeline unchanged
+    assert tailor.load_studio_bank()[bid]["text"] == r"Wrote \textbf{Rust} tools for 3 teams."
+    assert [b["bank_id"] for b in tailor.material("fullstack")["sections"][0]["bank"]] == ["example-1", "example-2", bid]
+    with pytest.raises(tailor.StudioError):
+        tailor.save_to_bank("example", "  ")
+    with pytest.raises(tailor.StudioError):
+        tailor.save_to_bank("../x", "text")
+    p = tailor.save_project_bullet("bookingapp", "Added search to the booking flow.")
+    assert p["bullets"][-1] == {"text": "Added search to the booking flow."}
+    assert len(tailor.save_project_bullet("bookingapp", "Added search to the booking flow.")["bullets"]) == 3
+    with pytest.raises(tailor.StudioError):
+        tailor.save_project_bullet("nope", "x")
+
+
+def test_changes_from_base_for_review(latex, cfg, profile):
+    plib.seed_from_templates(latex)
+    s = _session(cfg, profile)
+    d = s["draft"]
+    d["summary"] = {"text": "Mine, with [?] years.", "included": True}
+    d["sections"]["example"] = [{"text": "Shipped features for 5 client projects.", "included": True},
+                                {"text": "New one.", "included": True}]
+    d["projects"][0]["bullets"][0]["text"] = "Reworded."
+    c = tailor.changes_from_base(s)
+    assert c["summary_changed"] and c["placeholders"] == ["Mine, with [?] years."]
+    sec = c["sections"][0]
+    assert sec["title"] == "Example Software House" and sec["added"] == ["New one."]
+    assert sec["removed"] == ["Worked with Django and PostgreSQL every day."] and not sec["reordered"]
+    assert c["projects"]["reworded"] == ["BookingApp"] and c["projects"]["added"] == []
+
+
+def test_discard_deletes_the_job_for_good(tmp_path):
+    base = tmp_path / "manual"
+    tailor.save_session({"id": "acme-1", "company": "Acme", "status": "approved"}, base)
+    (base / "acme-1" / "final").mkdir()
+    (base / "acme-1" / "final" / "resume.pdf").write_bytes(b"%PDF")
+    tailor.save_session({"id": "other-2", "company": "Other", "status": "draft"}, base)
+    tailor.discard_session("acme-1", base)
+    assert not (base / "acme-1").exists()
+    assert [x["id"] for x in tailor.list_sessions(base)] == ["other-2"]   # only that job
+    with pytest.raises(tailor.StudioError):
+        tailor.discard_session("acme-1", base)
+    with pytest.raises(tailor.StudioError):
+        tailor.discard_session("../outside", base)   # never a path outside the studio folder

@@ -4,7 +4,8 @@ Claude's text, compiles with Tectonic, and rejects the result unless every check
 1 page, known bullet IDs, profile skills only, and a summary with no number, company or skill
 that isn't in the profile. On any failure the standard PDF is attached instead.
 
-Templates: candidate/latex/<key>.tex.tmpl with %%SUMMARY%%, %%BULLETS:<section>%%, %%SKILLS_CORE%%
+Templates: candidate/latex/<key>.tex.tmpl with %%SUMMARY%%, %%BULLETS:<section>%%, %%SKILLS:<n>%% (one per
+skills line such as \textbf{Frameworks}{: ...}; old templates may still have %%SKILLS_CORE%%)
 markers (plain markers instead of Jinja: jinja2 is not in the spec's library list).
 Bullet bank: candidate/bullets.yaml, built from your own .tex resumes (bullets you wrote)."""
 import json
@@ -94,14 +95,15 @@ def to_plain(latex: str) -> str:
 
 
 def parse_resume(tex: str) -> dict:
-    """{'template': str with markers, 'sections': {id: [bullet latex]}, 'summary': str, 'core': [skills]}"""
+    """{'template': str with markers, 'sections': {id: [bullet latex]}, 'summary': str,
+    'skills': [{'name', 'items'}] (one per skills line), 'core': every skill, flat}"""
     for old, new in PDFTEX_ONLY:
         tex = tex.replace(old, new)
     split = tex.find(r"\begin{document}")
     if split == -1:
         raise ValueError("no \\begin{document}")
     preamble, body = tex[:split], tex[split:]
-    parsed = _parse_body(body)
+    parsed = _parse_body(resolve_switches(preamble, body))
     parsed["template"] = preamble + parsed["template"]
     return parsed
 
@@ -115,19 +117,117 @@ def _parse_body(tex: str) -> dict:
     sections, out, pos = {}, [], 0
     for block in re.finditer(r"\\resumeItemListStart(.*?)\\resumeItemListEnd", tex, re.S):
         before = tex[pos:block.start()]
-        heading = re.findall(r"\\href\{[^}]*\}\{([^}]+)\}|\\resumeSubheading\s*\{([^}]+)\}", before)
-        name = next((a or b for a, b in reversed(heading)), f"section{len(sections) + 1}")
+        head = heading(before)
+        if head:
+            name = head["title"]
+        else:
+            links = re.findall(r"\\href\{[^}]*\}\{([^}]+)\}", before)
+            name = links[-1] if links else f"section{len(sections) + 1}"
         sid = _slug(name)
         sections[sid] = _items(block.group(1))
         out.append(tex[pos:block.start()] + f"\\resumeItemListStart\n%%BULLETS:{sid}%%\n  \\resumeItemListEnd")
         pos = block.end()
     tex = "".join(out) + tex[pos:]
-    core = re.search(r"\\textbf\{Core\}\{:\s*(.*?)\}\s*\\\\", tex)
-    if not core:
-        raise ValueError("no \\textbf{Core}{: ...} skills line")
-    skills = [s.strip() for s in core.group(1).split(",") if s.strip()]
-    tex = tex[:core.start(1)] + "%%SKILLS_CORE%%" + tex[core.end(1):]
-    return {"template": tex, "sections": sections, "summary": summary, "core": skills}
+    tex, groups = _parse_skills(tex)
+    return {"template": tex, "sections": sections, "summary": summary, "skills": groups,
+            "core": [s for g in groups for s in g["items"]]}
+
+
+def resolve_switches(preamble: str, body: str) -> str:
+    """A \\newif\\ifX switch (\\Xtrue / \\Xfalse in the preamble): keep only the active branch of
+    each \\ifX ... \\else ... \\fi in the body, so the template is the version you compile."""
+    code = "\n".join(re.sub(r"(?<!\\)%.*", "", line) for line in preamble.splitlines())
+    for name in re.findall(r"\\newif\s*\\if([A-Za-z]+)", code):
+        sets = re.findall(r"\\" + name + r"(true|false)(?![A-Za-z])", code)
+        on = bool(sets) and sets[-1] == "true"
+        block = re.compile(r"\\if" + name + r"(?![A-Za-z])(.*?)(?:\\else(?![A-Za-z])(.*?))?\\fi(?![A-Za-z])", re.S)
+        body = block.sub(lambda m: (m.group(1) if on else (m.group(2) or "")), body)
+    return body
+
+
+HEADING = re.compile(r"\\(resume[A-Za-z]*?(?:Subheading|Heading|Project))(?![A-Za-z])")
+
+
+def heading(before: str) -> dict | None:
+    """The nearest heading command above a bullet list (\\resumeSubheading, \\resumeProjectHeading,
+    \\resumeClientProject, ...): {'title', 'subtitle'} as plain text."""
+    for m in reversed(list(HEADING.finditer(before))):
+        args, pos = [], m.end()
+        while len(args) < 4:
+            j = pos
+            while j < len(before) and before[j].isspace():
+                j += 1
+            if j >= len(before) or before[j] != "{":
+                break
+            end = _balanced(before, j)
+            args.append(before[j + 1:end - 1])
+            pos = end
+        if not args:
+            continue
+        plain = [latex_to_markup(a).replace("**", "") for a in args]
+        if m.group(1).lower().endswith("subheading") and len(plain) >= 3:
+            return {"title": plain[0], "subtitle": plain[2]}
+        parts = [x.strip() for x in plain[0].split("|")]
+        return {"title": parts[0], "subtitle": " | ".join(x for x in parts[1:] if x)}
+    return None
+
+
+def _parse_skills(tex: str) -> tuple[str, list[dict]]:
+    """Every \\textbf{Name}{: a, b, c} line in the skills section -> %%SKILLS:<n>%%."""
+    sec = re.search(r"\\section\{[^}]*Skill[^}]*\}", tex)
+    if not sec:
+        raise ValueError("no Skills section")
+    nxt = [i for i in (tex.find(r"\section{", sec.end()), tex.find(r"\end{document}", sec.end())) if i != -1]
+    stop = min(nxt) if nxt else len(tex)
+    found = []
+    for m in re.finditer(r"\\textbf\{([^{}]*)\}\s*(?=\{\s*:)", tex[sec.end():stop]):
+        open_at = sec.end() + m.end()
+        end = _balanced(tex, open_at)
+        inner = tex[open_at + 1:end - 1]
+        items = [x.strip() for x in inner.split(":", 1)[1].split(",") if x.strip()]
+        found.append((open_at, end, m.group(1).strip(), items))
+    if not found:
+        raise ValueError("no skills lines like \\textbf{Core}{: Python, SQL}")
+    groups = [{"name": name, "items": items} for _, _, name, items in found]
+    for n, (open_at, end, _, _) in reversed(list(enumerate(found))):
+        tex = tex[:open_at] + "{: %%SKILLS:" + str(n) + "%%}" + tex[end:]
+    return tex, groups
+
+
+def skill_groups(meta: dict) -> list[dict]:
+    """The resume's skills lines (templates built before skill groups have only 'core')."""
+    return meta.get("skills") or [{"name": "Core", "items": meta["core"]}]
+
+
+def order_skills(groups: list[list[str]], first: list[str]) -> list[list[str]]:
+    """Move each skill in `first` (in that order) to the front of the line that has it; one no line
+    has goes to the front of the first line. Compared case-insensitively, as plain text."""
+    key = lambda x: latex_to_markup(x).replace("**", "").lower()   # noqa: E731
+    rest = [list(g) for g in groups] or [[]]
+    picked = [[] for _ in rest]
+    for f in first:
+        k = key(f)
+        if any(key(x) == k for p in picked for x in p):
+            continue
+        for gi, g in enumerate(rest):
+            hit = next((x for x in g if key(x) == k), None)
+            if hit is not None:
+                g.remove(hit)
+                picked[gi].append(hit)
+                break
+        else:
+            picked[0].append(f)
+    return [p + g for p, g in zip(picked, rest)]
+
+
+def fill_skills(template: str, groups: list[list[str]]) -> str:
+    """Studio text skills (C#, **bold**) -> the template's %%SKILLS:<n>%% markers."""
+    for n, items in enumerate(groups):
+        line = ", ".join(markup_to_latex(x) for x in items)
+        template = template.replace(f"%%SKILLS:{n}%%", line)
+        if n == 0:
+            template = template.replace("%%SKILLS_CORE%%", line)
+    return template
 
 
 def build_templates(latex_dir: Path | None = None, bullets_path: Path | None = None, profile: dict | None = None) -> dict:
@@ -154,7 +254,8 @@ def build_templates(latex_dir: Path | None = None, bullets_path: Path | None = N
             defaults[sid] = ids
         (latex_dir / f"{key}.tex.tmpl").write_text(parsed["template"], encoding="utf-8")
         (latex_dir / f"{key}.meta.json").write_text(json.dumps(
-            {"summary": parsed["summary"], "core": parsed["core"], "defaults": defaults}, indent=1), encoding="utf-8")
+            {"summary": parsed["summary"], "core": parsed["core"], "skills": parsed["skills"],
+             "defaults": defaults}, indent=1), encoding="utf-8")
     header = ("# Pre-approved bullet bank (spec 11a): built from your own .tex resumes. Claude may only\n"
               "# reorder/select these IDs; it never writes bullets. Edit or delete entries you don't want.\n")
     bullets_path.write_text(header + yaml.safe_dump(bank, sort_keys=False, allow_unicode=True, width=120),
@@ -245,9 +346,8 @@ def render(resume_key: str, spec, bank: dict, latex_dir: Path | None = None) -> 
         ids = chosen.get(sid) or default_ids          # a section Claude didn't touch keeps its bullets
         items = "\n".join(f"    \\resumeItem{{{bank[b]['text']}}}" for b in ids)
         template = template.replace(f"%%BULLETS:{sid}%%", items)
-    first = [s for s in spec.skills_first]
-    rest = [s for s in meta["core"] if s.lower() not in {f.lower() for f in first}]
-    template = template.replace("%%SKILLS_CORE%%", ", ".join(escape(s) for s in first + rest))
+    plain = [[latex_to_markup(x) for x in g["items"]] for g in skill_groups(meta)]
+    template = fill_skills(template, order_skills(plain, list(spec.skills_first)))
     return template.replace("%%SUMMARY%%", escape(spec.summary))
 
 

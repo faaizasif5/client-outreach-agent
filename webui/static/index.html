@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Resume studio</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <div class="desk">
+    <aside class="rail" aria-label="Resumes">
+      <header class="rail-head">
+        <h1 class="brand">Resume studio</h1>
+        <a class="btn btn-primary btn-block" href="#/new">New resume</a>
+      </header>
+      <nav class="rail-nav">
+        <a href="#/projects" data-nav="projects">Projects library</a>
+      </nav>
+      <label class="rail-search">
+        <span class="sr-only">Search resumes</span>
+        <input id="search" type="search" placeholder="Search by company or title" autocomplete="off">
+      </label>
+      <div class="rail-label" id="sessions-label">Resumes</div>
+      <ol id="sessions" class="sessions" aria-labelledby="sessions-label"></ol>
+      <footer class="rail-foot" id="usage" aria-live="polite"></footer>
+    </aside>
+    <main id="view" class="view" tabindex="-1"></main>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

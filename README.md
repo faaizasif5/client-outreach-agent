@@ -2,13 +2,14 @@
 
 A job-search agent for software engineers based outside the US. It finds fresh, remote-friendly
 startup jobs, keeps only the ones you can really apply to from where you live, and prepares the
-outreach for you to review and send yourself.
+outreach for you to review and send yourself. A separate resume studio tailors your resume to a
+job description you paste in.
 
 Every 24 hours it:
 1. Reads HN "Who is hiring", RemoteOK, We Work Remotely and YC startup jobs.
 2. Drops stale, onsite, region-locked and otherwise ineligible jobs (plain rules, no AI), based on
    the country and time zone in your profile.
-3. Scores the rest with Claude and picks the right resume.
+3. Scores the rest with Claude and picks the right resume (a tailored one for the best matches).
 4. Prepares Gmail drafts, portal application kits (Google Sheet) and LinkedIn messages.
 5. Emails you a digest with the full report and pings your phone.
 
@@ -27,12 +28,21 @@ py -3 -m venv .venv
 1. Copy `candidate/profile.example.yaml` to `candidate/profile.yaml` and fill it in with your own
    details. Set `country` and `utc_offset_hours` to where you live: the eligibility rules, the
    honest "based in ..." line in drafts and the daily schedule all use them. If your region isn't
-   covered, edit `eligibility.home_region_ok` in `config.yaml`.
-2. Put your resume PDFs in `candidate/resumes/`.
-3. Create a Google Cloud OAuth desktop client, save it as `credentials.json`, then run
-   `main.py setup-google`. Publish the OAuth app (or add yourself as a test user); in "Testing"
-   mode Google expires the sign-in every 7 days.
-4. Log in to the Claude CLI (`claude auth login`) and, for YC jobs, run `main.py yc-login`.
+   covered, edit `eligibility.home_region_ok` in `config.yaml`. List every fact, project and skill
+   you want used: drafts and tailored resumes are checked against this file.
+2. Put your resume PDFs in `candidate/resumes/` and list them under `resumes:` in the profile. The
+   first one listed is your main resume (the studio starts from it).
+3. For tailored resumes and the studio: put each resume's LaTeX source in `candidate/latex/<key>.tex`
+   (the same keys as in the profile), put the [Tectonic](https://tectonic-typesetting.github.io/)
+   executable at `tools/tectonic/tectonic.exe` (or set `tailoring.compiler` in `config.yaml`), then build
+   the templates and bullet bank:
+   ```
+   .venv\Scripts\python -c "import main; from pipeline import resume_builder as rb; rb.build_templates(profile=main.load_profile())"
+   ```
+4. Create a Google Cloud OAuth desktop client, save it as `credentials.json`, then run
+   `main.py setup-google` (tracker sheet, resumes uploaded to Drive). Publish the OAuth app (or add
+   yourself as a test user); in "Testing" mode Google expires the sign-in every 7 days.
+5. Log in to the Claude CLI (`claude auth login`) and, for YC jobs, run `main.py yc-login`.
 
 ## Run
 
@@ -45,11 +55,41 @@ Schedule: `scripts\install_task.ps1 -Live` registers a Windows task. It checks h
 unlock and wake) and runs 24 hours after the last successful run. Pause or resume it with
 `main.py scheduler off` / `on` (`status` to check).
 
+Changed a resume? Replace the PDF in `candidate/resumes/` (and the `.tex` in `candidate/latex/`), rebuild
+the templates with the command in step 3, then run `main.py update-resumes`: it replaces the Drive
+copies, so the links in your tracker sheet show the new PDF.
+
+## Resume studio
+
+A manual tool, separate from the daily run:
+
+```
+.venv\Scripts\python main.py studio
+```
+
+It opens a local page. Paste a job description and Claude drafts a resume from your own material.
+Your resume's layout stays as it is (sections, projects, skill lines and the number of bullets): Claude
+only rewrites the summary, picks which of your bullets fill each slot and reorders your skills.
+Anything it suggests that isn't in your material is dropped. Then you:
+
+- edit everything yourself, with a live PDF next to it (your own edits are never checked);
+- ask Claude for changes and accept or reject each one;
+- send the resume to review, approve it and download the final PDF;
+- keep a projects library, and save bullets you write for later;
+- discard a job you don't need (it's deleted for good, after a popup asks).
+
+Open the link `main.py studio` prints once in your browser. After that, `http://127.0.0.1:8765/`
+works on its own, even after a restart, so you can bookmark it. The page only answers your own
+computer, and other websites can't use it. Details: SPEC section 11b.
+
 ## Docs
 
-- `docs/COMMANDS.md`: every command (runs, scheduler on/off, setup, tests).
+- `docs/COMMANDS.md`: every command (runs, studio, scheduler, setup, tests, fixes when something stops).
 - `docs/SPEC.md`: full spec and the decisions made while building it (section 0).
 - `CLAUDE.md`: rules and conventions for working on this repo with Claude Code.
 
-Public repo: it ships fake example data only (`candidate/profile.example.yaml`). Your real profile,
-resumes and contact details stay in gitignored files (`candidate/profile.yaml`, `candidate/resumes/`, `.env`).
+Public repo: it ships fake example data only (`candidate/profile.example.yaml`). Everything personal
+stays in gitignored files: `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, the
+bullet bank and projects library (`candidate/bullets.yaml`, `candidate/projects.yaml`,
+`candidate/studio_bullets.yaml`), `.env`, Google credentials and tokens, and everything the tool
+writes (`data/`, `applications/`, `reports/`, `logs/`).

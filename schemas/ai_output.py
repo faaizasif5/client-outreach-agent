@@ -131,3 +131,16 @@ class StudioPick(BaseModel):
     covered: list[Short] = Field(default_factory=list, max_length=12)
     missing: list[Short] = Field(default_factory=list, max_length=12)
     reason: str = Field(default="", max_length=300)
+
+
+class RevisionChange(BaseModel):
+    """One proposed change: which line (a target code offered), its new text, and why."""
+    target: str = Field(min_length=1, max_length=80)
+    text: str = Field(min_length=1, max_length=600)
+    why: str = Field(default="", max_length=200)
+
+
+class StudioRevision(BaseModel):
+    """Ask Claude: proposed changes to the draft. Code checks them; you accept or reject each one."""
+    changes: list[RevisionChange] = Field(default_factory=list, max_length=8)
+    note: str = Field(default="", max_length=300)

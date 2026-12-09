@@ -150,6 +150,13 @@ class SheetsApi:
                                                    fields="id, webViewLink"))
         return f["id"], f.get("webViewLink", "")
 
+    def update_pdf(self, file_id: str, path) -> str:
+        """New contents for a PDF this tool uploaded. Same file id, so links to it keep working."""
+        from googleapiclient.http import MediaFileUpload
+        media = MediaFileUpload(str(path), mimetype="application/pdf")
+        f = self.execute(self.drive.files().update(fileId=file_id, media_body=media, fields="id, webViewLink"))
+        return f.get("webViewLink", "")
+
 
 # tab -> [(width px, wrap)] per column, in header order. Long text wraps in wide columns; everything
 # else is clipped to one line so rows stay a readable height.

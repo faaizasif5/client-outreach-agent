@@ -10,7 +10,7 @@ names in any tracked file (spec, prompts, config, tests). Use the fake data from
 `resume_filename`). Location is profile data, never code: `country` and `utc_offset_hours` are
 required (drafts say "based in <country>", the local day uses the offset, eligibility adds both to
 `home_region_ok`); never hard-code a country, city or UTC offset. Never commit `.env`, `credentials.json`, tokens,
-`data/`, `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, `candidate/bullets.yaml`,
+`data/`, `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, `candidate/bullets.yaml`, `candidate/projects.yaml`, `candidate/studio_bullets.yaml`,
 `snapshots/`, `applications/`, `logs/`, `reports/`, `tools/`.
 
 ## Current state
@@ -40,6 +40,10 @@ Decisions that changed the original spec (details in SPEC section 0):
 - Digest: HTML email to the user's own address only (`GmailClient.send` refuses anyone else). It
   carries the full report; `reports/<date>.md` is kept only for labeling.
 - Sheets: friendly labels, styled layout re-applied each run, auto-archive to an `Archive` tab.
+- Resume studio (`main.py studio`, SPEC 11b): manual local page, stdlib server on 127.0.0.1; its key is kept in `data/studio_key` and held by the browser in an HttpOnly cookie.
+  Claude's picks and Ask Claude proposals stay inside the user's material (checked in code, applied only
+  when accepted); the user's own edits are never checked. Studio-saved bullets go to
+  `candidate/studio_bullets.yaml`, never the pipeline's `candidate/bullets.yaml`. Final PDF only after approval.
 
 ## Hard rules (spec section 2)
 - Based outside the US (profile `country`): nothing proceeds unless the deterministic eligibility gate allows it.
@@ -80,8 +84,10 @@ py -3 -m venv .venv
 .venv\Scripts\python main.py --dry-run      # everything local: reports/<date>.md + reports/dry-run/
 .venv\Scripts\python main.py label          # read labels from reports/*.md, print calibration
 .venv\Scripts\python main.py setup-google   # one-time OAuth, tracker sheet, resumes to Drive
+.venv\Scripts\python main.py update-resumes # a resume PDF changed: replace its Drive copy (same link)
 .venv\Scripts\python main.py yc-login       # log in to Work at a Startup yourself; session is saved
 .venv\Scripts\python main.py scheduler off  # pause the daily task (on | off | status)
+.venv\Scripts\python main.py studio         # resume studio: local page, tailor a resume to a pasted JD
 ```
 Full command list: `docs/COMMANDS.md` (keep it in line when commands change).
 Profile: `candidate/profile.yaml` (from `profile.example.yaml`). Resume PDFs in `candidate/resumes/`,
