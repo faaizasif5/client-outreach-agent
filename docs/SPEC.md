@@ -7,7 +7,7 @@
 - Keep the stack as listed. Do not add frameworks or infrastructure not named here.
 - Anything in "Deferred Until After MVP" is out of scope.
 
-## 0. Current State and Changes from the Original Plan (updated 2026-12-09)
+## 0. Current State and Changes from the Original Plan (updated 2026-12-16)
 Everything below is built. These changes were decided while building; the sections that follow are
 updated to match, and this list is the quick summary.
 - **Build order:** Phase 2 and 3 were built before Phase 1's calibration finished (approved). Live mode
@@ -38,9 +38,13 @@ updated to match, and this list is the quick summary.
 - **Public repo:** the repo is public, so this spec, the prompts, config and tests use fake profile data
   only. The real profile, resume file name and contact details live in the gitignored `candidate/profile.yaml`.
 - **Tailored resumes:** plain-marker templates built from your own `.tex` files (no Jinja: not in the library list).
-- **Cold emails:** open on a short phrase copied from the listing (the hook), plain facts, one honest
-  location line when the role isn't worldwide, and never any cost, savings, payroll or benefits talk
-  (all checked in code). The price-mention A/B test is retired.
+- **Cold emails (2026-12-16: warmer):** a natural opener ("I came across X and found what you're
+  building interesting"), then what they build in your own words, anchored on a phrase from the
+  listing (the hook); who you are and your main stack, recent work said plainly, Claude Code in your
+  workflow, the resume attached for context and a warm "I'd love to connect" close, signed "Best,". One
+  honest location line when the role isn't worldwide, and never any cost, savings, payroll or benefits
+  talk. Code rejects template phrasing ("is a good problem", the listing's words echoed back). The
+  price-mention A/B test is retired.
 - **Generic, not one person's tool:** where the candidate lives is profile data, not code. `country`
   and `utc_offset_hours` are required profile fields: drafts and the stretch checks say "based in
   <country>", the local day (caps, logs, reports, digests, the run guard) uses the offset, and
@@ -628,18 +632,26 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
   form answers about a project may name that project's stack. In pitch emails and LinkedIn pitches,
   mention once that you work across the stack with agentic coding via Claude Code.
 - Cold emails (changed 2026-11-03: the old fixed proof / acknowledgment / contractor-pitch / "short call?"
-  order read like a form letter): a short, human email, 90-130 words in the body.
-  1. Open on a `hook`: a phrase Claude copies verbatim from the listing (the most specific thing they build
-     or need), said in your own words with why it's an interesting problem. Never open with the role name.
-  2. 1-2 facts that connect to it, in plain words; at most one metric; no spec-sheet detail (vector
-     dimensions, index types); one mention of using Claude Code to move quickly.
+  order read like a form letter; changed 2026-12-16: a pasted listing phrase called "a good problem" and
+  detail-heavy project lines read stiff): a warm, natural email, 90-130 words in the body, signed "Best,".
+  1. Open naturally: you came across the company and found what they're building interesting, then what
+     they build in your own words and why it's a good direction. Claude still returns a `hook` copied
+     verbatim from the listing as the anchor; the body paraphrases it. Never open with the role name.
+  2. Who you are by what you do (role, years, what you build) and your 2-3 main technologies, never your
+     employer's business ("services company", agency, consultancy, outsourcing: rejected in code in every
+     outreach text), then
+     one sentence on recent work that connects, said as in conversation; at most one metric; no chains of
+     detail or spec-sheet detail (vector dimensions, index types); one sentence on using Claude Code daily.
   3. When the role isn't explicitly worldwide, one plain honest sentence ("To be upfront: I'm based in
      <country>, and I know the role is US-based.") and contracting offered as an option, not sold.
-  4. A light ending that fits the listing: if it asks applicants for something (answers to its questions),
-     say the resume is attached and offer exactly that; otherwise "happy to share more". If
+  4. The ending: the resume is attached for context, and a warm, low-pressure "I'd love to connect and
+     explore whether there might be an opportunity to contribute". Anything the listing asks applicants for
+     is given in the body in plain words, never by echoing the listing's phrasing. If
      `offer_paid_trial: true`, also offer a short paid trial on a real task (off by default).
   - Code rejects: a missing hook or one not found in the listing, a body that doesn't use its hook,
-    over 150 words, cost / savings / payroll / benefits talk, spec-sheet jargon, more than one metric.
+    over 150 words, cost / savings / payroll / benefits talk, spec-sheet jargon, more than one metric,
+    template phrasing ("is a good/hard/interesting problem", "the something"). Every outreach text (email,
+    portal kit, LinkedIn) is rejected if it describes the employer's business instead of the candidate.
   - The price-mention A/B test (variant `a` said "cost-effective") is retired; no email talks about cost.
     Old applications keep their variant for the stats. Never name a rate in the first email.
   - Never imply US work authorization or US citizenship.

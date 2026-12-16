@@ -128,6 +128,11 @@ def _own_links(profile: dict) -> set[str]:
 EMAIL_MAX_WORDS = 150   # the prompt asks for 90-130 in the body; slack so a few words aren't a rejection
 SALES_TALK = re.compile(COST.pattern + r"|\bno payroll\b|\bpayroll or benefits\b|\bbenefits setup\b", re.I)
 JARGON = re.compile(r"\b\d+[- ]?dim(ension(al)?)?s?\b|\bHNSW\b|\bANN index\b", re.I)
+# Outreach introduces you by what you build, never by your employer's business model.
+EMPLOYER_TYPE = re.compile(r"\b(software |IT )?services? (company|firm|agency|business)\b|\b(software|dev|development|digital) "
+                           r"agency\b|\bconsultanc(y|ies)\b|\boutsourc\w*", re.I)
+# Reads like a template: a pasted listing phrase called "a good problem", or the listing's ask echoed back.
+STIFF = re.compile(r"\bis an? (good|hard|interesting|fun|great) problem\b|\bthe something\b", re.I)
 STOPWORDS = set("""a an and are as at be by for from has have in into is it its of on or our that the their
 this to was we were will with you your who what how which all more over out they them""".split())
 
@@ -156,6 +161,8 @@ def email_shape_problems(d, job: dict) -> list[str]:
         problems.append("email sells: no cost, savings, payroll or benefits talk")
     if JARGON.search(body):
         problems.append("email has spec-sheet jargon (dimensions, index types)")
+    if STIFF.search(body):
+        problems.append("email reads like a template ('is a good problem', or the listing's words echoed back)")
     if body.count("%") > 1:
         problems.append("email lists more than one metric")
     return problems
@@ -260,6 +267,9 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
             problems.append(f"implies US work authorization/residence: '{m.group(0)}'")
     if SCORE_LEAK.search(text):
         problems.append("mentions scores/evidence")
+    if EMPLOYER_TYPE.search(text):
+        problems.append("describes the employer's business (services company, agency, outsourcing): "
+                        "say what you build instead")
     if RATE.search(text):
         problems.append("names a rate or price")
     if job["bucket"] != "eligible" and job["outreach_type"] == "direct_email":

@@ -259,3 +259,43 @@ def test_applied_message_with_metrics_rejected(profile, cfg):
     d = Draft(job_key="k1", outreach_type="application_brief", kit={"cover_note": "Hello", "form_answers": []},
               network={"after_accept_message": "Thanks for connecting! I cut API latency by 30% on a client project."})
     assert any("LinkedIn message" in p for p in problems(d, j, profile, cfg))
+
+
+WARM_BODY = ("Hi Rocketship team,\n\n"
+             "I came across Rocketship and found what you're building interesting. Scheduling software that "
+             "lets small clinics run their day without phone tag is a compelling direction.\n\n"
+             "I'm a backend engineer with 3 years building production APIs, mainly in Django and "
+             "PostgreSQL. Recently I've been speeding up Django endpoints with Redis caching for a client project.\n\n"
+             "I also use Claude Code daily in my development workflow.\n\n"
+             "I've attached my resume for some context on my experience. I'd love to connect and explore whether "
+             "there might be an opportunity to contribute to what you're building.\n\n"
+             "Best,\nAlex Example")
+
+
+def test_a_warm_email_in_its_own_words_passes(profile, cfg):
+    """The opener paraphrases the listing (no pasted hook), with a 'Best,' sign-off."""
+    assert drafter.email_shape_problems(draft(WARM_BODY), job()) == []
+
+
+@pytest.mark.parametrize("stiff", [
+    "Scheduling software for clinics is a good problem: the clinic keeps the final say.",
+    "My resume is attached, and that project is the something I built.",
+])
+def test_template_sounding_emails_are_rejected(stiff):
+    body = WARM_BODY.replace("I also use Claude Code daily in my development workflow.", stiff)
+    assert any("reads like a template" in p for p in drafter.email_shape_problems(draft(body), job()))
+
+
+@pytest.mark.parametrize("intro", [
+    "I'm a software engineer at a software services company.",
+    "I work at a dev agency building client apps.",
+    "I was outsourced to a US client's team.",
+    "I'm at a consultancy that builds web apps.",
+])
+def test_outreach_never_describes_the_employers_business(profile, cfg, intro):
+    body = WARM_BODY.replace("I also use Claude Code daily in my development workflow.", intro)
+    assert any("employer's business" in p for p in problems(draft(body), job(), profile, cfg))
+
+
+def test_a_warm_email_passes_every_check(profile, cfg):
+    assert problems(draft(WARM_BODY), job(), profile, cfg) == []

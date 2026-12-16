@@ -27,8 +27,11 @@ Decisions that changed the original spec (details in SPEC section 0):
   Claude Code.
 - LinkedIn: requests go out WITHOUT a note; one message after they accept; no numbers/metrics in
   messages; `network.is_pitch` keeps the one-company rule.
-- Cold emails: open on a hook copied from the listing, plain facts, honest location line, never
-  cost/savings/payroll talk (checked in code). The price A/B test is retired.
+- Cold emails (2026-12-16): warm and natural ("I came across X..."), what they build in your own words
+  (anchored on a hook copied from the listing), plain facts, Claude Code, resume for context, "I'd love to
+  connect", "Best,". You are introduced by what you build, never as "at a services company" / agency /
+  outsourcing (checked in code). Honest location line, never cost/savings/payroll talk, no template phrasing like
+  "is a good problem" (checked in code). The price A/B test is retired.
 - Logging: `logs/<date>.log` (run start, one line per step, errors, end; pruned after 30 days).
   Crashes are recorded; expired Google/Claude logins push an alert right away. An expired Google
   sign-in opens a browser to sign in again and the run continues (`google.reauth_timeout_seconds`).
