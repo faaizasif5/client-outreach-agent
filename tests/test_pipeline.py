@@ -27,6 +27,19 @@ STRETCH_BODY = ("Hi,\nI cut API latency by 30% with Redis caching on a client pr
                 "Would a short call make sense?\nAlex Example")
 
 
+def listing_phrase(block: str, title: str) -> str:
+    """Three words in a row from the listing's description that aren't all from the job title."""
+    lines = block.split("</listing>")[0].splitlines()
+    start = max(n for n, line in enumerate(lines) if re.match(r"(their stack|mention|never claim|person|tailor|network):", line))
+    words = " ".join(lines[start + 1:]).split()
+    in_title = {w.lower() for w in re.findall(r"[A-Za-z0-9'-]+", title)}
+    for n in range(len(words) - 2):
+        window = words[n:n + 3]
+        if not all(w.lower().strip(".,|()!:;") in in_title for w in window):
+            return " ".join(window)
+    return title
+
+
 class FakeClaude:
     """Answers scoring and drafting calls for every job_key in the prompt; never the real CLI."""
     def __init__(self, fit=85):
@@ -66,10 +79,11 @@ class FakeClaude:
                     results.append({"job_key": key, "outreach_type": otype, "subject": None, "body": "",
                                     "network": network})
                 elif otype == "direct_email":
-                    title = re.search(r"Title: (.+)", block).group(1).strip()   # the hook: a listing phrase
+                    title = re.search(r"Title: (.+)", block).group(1).strip()
+                    hook = listing_phrase(block, title)   # like Claude: a phrase about what they build, not the title
                     body = (EMAIL_BODY if bucket == "eligible" else STRETCH_BODY) + stack_bit
                     results.append({"job_key": key, "outreach_type": otype, "subject": "Backend role",
-                                    "hook": title, "body": f"The {title} role caught my eye. " + body,
+                                    "hook": hook, "body": f"What you're building around {hook} caught my eye. " + body,
                                     "network": network, "tailored": tailored})
                 else:
                     results.append({"job_key": key, "outreach_type": otype, "subject": None, "body": "",

@@ -50,7 +50,7 @@ def test_drafter_rejects_skill_claims_not_in_profile(cfg, profile):
     from schemas.ai_output import Draft
     from tests.test_drafter import GOOD_BODY, job
     d = Draft(job_key="k1", outreach_type="direct_email", subject="s",
-              body=GOOD_BODY.replace("Open to a short call", "I also write Rust. Open to a short call"))
+              body=GOOD_BODY.replace("I'd love to connect", "I also write Rust. I'd love to connect"))
     assert any("not in your profile: rust" in p for p in drafter.validate_draft(d, job(), profile, cfg))
 
 

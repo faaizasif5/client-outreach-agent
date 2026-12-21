@@ -632,26 +632,38 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
   form answers about a project may name that project's stack. In pitch emails and LinkedIn pitches,
   mention once that you work across the stack with agentic coding via Claude Code.
 - Cold emails (changed 2026-11-03: the old fixed proof / acknowledgment / contractor-pitch / "short call?"
-  order read like a form letter; changed 2026-12-16: a pasted listing phrase called "a good problem" and
+  order read like a form letter; changed 2026-12-16 and 2026-12-17 after a review: a pasted listing phrase called "a good problem" and
   detail-heavy project lines read stiff): a warm, natural email, 90-130 words in the body, signed "Best,".
-  1. Open naturally: you came across the company and found what they're building interesting, then what
-     they build in your own words and why it's a good direction. Claude still returns a `hook` copied
-     verbatim from the listing as the anchor; the body paraphrases it. Never open with the role name.
-  2. Who you are by what you do (role, years, what you build) and your 2-3 main technologies, never your
-     employer's business ("services company", agency, consultancy, outsourcing: rejected in code in every
-     outreach text), then
-     one sentence on recent work that connects, said as in conversation; at most one metric; no chains of
-     detail or spec-sheet detail (vector dimensions, index types); one sentence on using Claude Code daily.
-  3. When the role isn't explicitly worldwide, one plain honest sentence ("To be upfront: I'm based in
-     <country>, and I know the role is US-based.") and contracting offered as an option, not sold.
-  4. The ending: the resume is attached for context, and a warm, low-pressure "I'd love to connect and
-     explore whether there might be an opportunity to contribute". Anything the listing asks applicants for
-     is given in the body in plain words, never by echoing the listing's phrasing. If
-     `offer_paid_trial: true`, also offer a short paid trial on a real task (off by default).
-  - Code rejects: a missing hook or one not found in the listing, a body that doesn't use its hook,
-    over 150 words, cost / savings / payroll / benefits talk, spec-sheet jargon, more than one metric,
-    template phrasing ("is a good/hard/interesting problem", "the something"). Every outreach text (email,
-    portal kit, LinkedIn) is rejected if it describes the employer's business instead of the candidate.
+  The prompt describes each part and asks for it in Claude's own words for every company; it gives no
+  sentences to copy (examples full of ready-made facts got reused even where the candidate's facts didn't
+  support them, and made every email read alike). The parts, in order:
+  1. "Hi <greeting name> team,": code passes a greeting name, the company without legal suffixes ("Kumo
+     Labs K.K." -> "Kumo Labs", "Acme, Inc." -> "Acme"); a greeting with Inc./LLC/K.K. is rejected. Code
+     picks the recipient; Claude never guesses a name.
+  2. Why the company caught your eye and what they build, in your own words, built on the `hook`: a phrase
+     copied verbatim from the listing's description (not the job title). The body keeps the hook's key
+     nouns and rephrases the rest. A listing that says little about the product gets a plain line about
+     the role instead. Never opens with the role name.
+  3. Who you are by what you do (role, years as written in the profile, what you build) with 2-3
+     technologies from the job's "mention" line, never your employer's business ("services company",
+     agency, consultancy, outsourcing: rejected in code in every outreach text).
+  4. One thing you built that connects, from a profile fact only, said as in conversation; at most one
+     metric; no chains of detail or spec-sheet detail. One sentence on using Claude Code daily.
+  5. Location only when the job's bucket isn't `eligible` (code's decision, not a guess from the listing):
+     based in <country>, matched to the bucket (US-based, in the listing's own words when it names the
+     places, e.g. "listed for the US or India" / asks for US work authorization / acknowledge an explicit
+     US-only request), never wider than the listing says; contracting offered as an option; any US-overlap
+     claim uses the profile's hours.
+  6. The resume attached for context and a warm, low-pressure close; anything the listing asks applicants
+     for is given in plain words, never by echoing its phrasing. If `offer_paid_trial: true`, also a short
+     paid trial (off by default). Then "Best," and the name.
+  - Code rejects: a missing hook, one not found in the listing, one that is just the job title, a body
+    that doesn't use its hook (plurals count) or pastes a hook of 5+ words verbatim, over 150 words, cost /
+    savings / payroll / benefits talk, spec-sheet jargon, more than one metric, template phrasing ("is a
+    good/hard/interesting problem", "is a compelling direction", "the something"). Every outreach text
+    (email, portal kit, LinkedIn) is rejected if it describes the employer's business instead of the
+    candidate, or leaks the agent's own judgments (fit/match scores, "92/100", evidence lines, the
+    shortlist); the candidate's own facts may still say "scoring" (e.g. "automated scoring").
   - The price-mention A/B test (variant `a` said "cost-effective") is retired; no email talks about cost.
     Old applications keep their variant for the stats. Never name a rate in the first email.
   - Never imply US work authorization or US citizenship.
