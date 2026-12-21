@@ -88,6 +88,7 @@ py -3 -m venv .venv
 .venv\Scripts\python main.py label          # read labels from reports/*.md, print calibration
 .venv\Scripts\python main.py setup-google   # one-time OAuth, tracker sheet, resumes to Drive
 .venv\Scripts\python main.py update-resumes # a resume PDF changed: replace its Drive copy (same link)
+.venv\Scripts\python main.py build-templates # a .tex changed: rebuild templates + bullet bank
 .venv\Scripts\python main.py yc-login       # log in to Work at a Startup yourself; session is saved
 .venv\Scripts\python main.py scheduler off  # pause the daily task (on | off | status)
 .venv\Scripts\python main.py studio         # resume studio: local page, tailor a resume to a pasted JD
@@ -95,7 +96,7 @@ py -3 -m venv .venv
 Full command list: `docs/COMMANDS.md` (keep it in line when commands change).
 Profile: `candidate/profile.yaml` (from `profile.example.yaml`). Resume PDFs in `candidate/resumes/`,
 `.tex` sources in `candidate/latex/` (templates and `candidate/bullets.yaml` via
-`resume_builder.build_templates`).
+`main.py build-templates`).
 
 ## Conventions
 - Only the libraries in spec section 4 (+ Tectonic for LaTeX). No frameworks, no vector DBs.

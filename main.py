@@ -486,10 +486,22 @@ def studio_command(args) -> int:
     return 0
 
 
+def build_templates_command(profile_path: Path | None = None) -> int:
+    from pipeline import resume_builder
+    tex = sorted(resume_builder.LATEX_DIR.glob("*.tex"))
+    if not tex:
+        print(f"No .tex files in {resume_builder.LATEX_DIR}: put each resume's LaTeX there as <key>.tex first.")
+        return 1
+    bank = resume_builder.build_templates(profile=load_profile(path=profile_path))
+    print(f"Built templates for {', '.join(f.stem for f in tex)}; bullet bank has {len(bank)} bullets "
+          f"({resume_builder.BULLETS}).")
+    return 0
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Client outreach agent")
     parser.add_argument("command", nargs="?", default="run",
-                        choices=["run", "label", "setup-google", "update-resumes", "yc-login", "scheduler", "studio"])
+                        choices=["run", "label", "setup-google", "update-resumes", "yc-login", "scheduler", "studio", "build-templates"])
     parser.add_argument("files", nargs="*", help="label: report files (default reports/*.md); "
                                                  "scheduler: on | off | status")
     parser.add_argument("--dry-run", action="store_true", help="drafts/kits to reports/dry-run/, no Google calls")
@@ -505,6 +517,8 @@ def main(argv=None) -> int:
         return scheduler_command(args.files)
     if args.command == "studio":      # manual resume studio (spec 11b): no pipeline, no Google, no database
         return studio_command(args)
+    if args.command == "build-templates":   # .tex -> templates + bullet bank (run again after editing a .tex)
+        return build_templates_command(args.profile)
 
     load_dotenv(ROOT / ".env")
     set_local_time_from_profile(args.profile or ROOT / "candidate" / "profile.yaml")
