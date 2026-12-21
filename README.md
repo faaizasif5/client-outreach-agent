@@ -10,8 +10,13 @@ Every 24 hours it:
 2. Drops stale, onsite, region-locked and otherwise ineligible jobs (plain rules, no AI), based on
    the country and time zone in your profile.
 3. Scores the rest with Claude and picks the right resume (a tailored one for the best matches).
-4. Prepares Gmail drafts, portal application kits (Google Sheet) and LinkedIn messages.
+4. Prepares Gmail drafts, portal application kits (Google Sheet) and LinkedIn messages, up to a
+   daily limit (by default 6 emails, 2 portal kits and 3 LinkedIn requests; `caps` in `config.yaml`).
 5. Emails you a digest with the full report and pings your phone.
+
+Cold emails are short and warm: they open with what the company builds, in your own words, say who
+you are by what you build, give one fact from your profile that fits the job, and attach your resume.
+Code checks every draft before it's saved (no invented skills or numbers, no template phrasing).
 
 Nothing is ever sent, submitted or applied automatically, each company is contacted at most once,
 and outreach never claims a skill, fact or work authorization you don't have.
@@ -34,29 +39,33 @@ py -3 -m venv .venv
    first one listed is your main resume (the studio starts from it).
 3. For tailored resumes and the studio: put each resume's LaTeX source in `candidate/latex/<key>.tex`
    (the same keys as in the profile), put the [Tectonic](https://tectonic-typesetting.github.io/)
-   executable at `tools/tectonic/tectonic.exe` (or set `tailoring.compiler` in `config.yaml`), then build
-   the templates and bullet bank:
-   ```
-   .venv\Scripts\python -c "import main; from pipeline import resume_builder as rb; rb.build_templates(profile=main.load_profile())"
-   ```
+   executable at `tools/tectonic/tectonic.exe` (or set `tailoring.compiler` in `config.yaml`), then run
+   `main.py build-templates` (builds the templates and the bullet bank).
 4. Create a Google Cloud OAuth desktop client, save it as `credentials.json`, then run
    `main.py setup-google` (tracker sheet, resumes uploaded to Drive). Publish the OAuth app (or add
    yourself as a test user); in "Testing" mode Google expires the sign-in every 7 days.
 5. Log in to the Claude CLI (`claude auth login`) and, for YC jobs, run `main.py yc-login`.
+6. Phone alerts: install the [ntfy](https://ntfy.sh) app, subscribe to a long random topic name and
+   put it in `.env` as `NTFY_TOPIC=...` (anyone who guesses the name can read it). `.env` also holds
+   `GMAIL_ADDRESS` (where the digest goes; defaults to the email in your profile) and
+   `TRACKER_SHEET_ID` (written by `setup-google`). Set `NTFY_ENABLED=false` to turn alerts off.
 
 ## Run
 
 ```
-.venv\Scripts\python main.py --dry-run   # local only: reports/<date>.md
+.venv\Scripts\python main.py --dry-run   # local only: reports/<date>.md + reports/dry-run/
 .venv\Scripts\python main.py             # live: Gmail drafts + tracker sheet + digest
 ```
+
+Start with dry runs and read the reports. Live runs only work after you set
+`outreach.live_enabled: true` in `config.yaml`; until then `main.py` stops and says so.
 
 Schedule: `scripts\install_task.ps1 -Live` registers a Windows task. It checks hourly (and on logon,
 unlock and wake) and runs 24 hours after the last successful run. Pause or resume it with
 `main.py scheduler off` / `on` (`status` to check).
 
-Changed a resume? Replace the PDF in `candidate/resumes/` (and the `.tex` in `candidate/latex/`), rebuild
-the templates with the command in step 3, then run `main.py update-resumes`: it replaces the Drive
+Changed a resume? Replace the PDF in `candidate/resumes/` (and the `.tex` in `candidate/latex/`), run
+`main.py build-templates`, then `main.py update-resumes`: it replaces the Drive
 copies, so the links in your tracker sheet show the new PDF.
 
 ## Resume studio
@@ -88,8 +97,5 @@ computer, and other websites can't use it. Details: SPEC section 11b.
 - `docs/SPEC.md`: full spec and the decisions made while building it (section 0).
 - `CLAUDE.md`: rules and conventions for working on this repo with Claude Code.
 
-Public repo: it ships fake example data only (`candidate/profile.example.yaml`). Everything personal
-stays in gitignored files: `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, the
-bullet bank and projects library (`candidate/bullets.yaml`, `candidate/projects.yaml`,
-`candidate/studio_bullets.yaml`), `.env`, Google credentials and tokens, and everything the tool
-writes (`data/`, `applications/`, `reports/`, `logs/`).
+Public repo: only fake example data is tracked (`candidate/profile.example.yaml`); your profile,
+resumes, credentials and everything the tool writes stay in gitignored files.

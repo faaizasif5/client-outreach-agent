@@ -165,3 +165,16 @@ def test_order_skills_moves_picks_to_the_front_of_their_own_line():
     assert rb.order_skills(groups, ["MCP", "SQL", "Rust"]) == [["SQL", "Rust", "TypeScript", "C#"], ["MCP", "RAG"]]
     filled = rb.fill_skills("{: %%SKILLS:0%%} {: %%SKILLS:1%%}", [["C#", "R&D"], ["RAG"]])
     assert filled == r"{: C\#, R\&D} {: RAG}"                          # escaped once, never twice
+
+
+def test_build_templates_command(tmp_path, monkeypatch, capsys):
+    import main
+    monkeypatch.setattr(rb, "LATEX_DIR", tmp_path)
+    assert main.main(["build-templates"]) == 1                      # no .tex yet: says where to put them
+    assert "No .tex files" in capsys.readouterr().out
+    (tmp_path / "fullstack.tex").write_text("x", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(rb, "build_templates", lambda profile: calls.append(profile) or {"b1": {}})
+    monkeypatch.setattr(main, "load_profile", lambda path=None: {"name": "Alex Example"})
+    assert main.main(["build-templates"]) == 0 and calls == [{"name": "Alex Example"}]
+    assert "fullstack" in capsys.readouterr().out

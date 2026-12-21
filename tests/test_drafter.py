@@ -7,10 +7,14 @@ from pipeline import drafter
 from pipeline.claude_cli import ClaudeError
 from schemas.ai_output import Draft, DraftBatch
 
-GOOD_BODY = ("Hi Sam,\nScheduling software for clinics is a tricky problem to get right.\n"
-             "At my current job I cut API latency by 30% with Redis caching.\n"
-             "I'm a B2B contractor with 4 hours of US overlap.\n"
-             "Open to a short call this week?\nAlex Example")
+GOOD_BODY = ("Hi Rocketship team,\n\n"
+             "I saw the backend role and found what you're building interesting: scheduling software that "
+             "helps clinics run their day.\n\n"
+             "I'm a backend engineer working mainly in Django and PostgreSQL. At my current job I cut API "
+             "latency by 30% with Redis caching.\n\n"
+             "I also use Claude Code daily in my development workflow.\n\n"
+             "I've attached my resume for some context. I'd love to connect about the role.\n\n"
+             "Best,\nAlex Example")
 STRETCH_BODY = ("Hi Sam,\nScheduling software for clinics is a tricky problem.\n"
                 "I cut API latency by 30% with Redis caching on a client project.\n"
                 "I know the role asks for US-based candidates authorized to work in the US; I'm based in Pakistan.\n"
@@ -57,7 +61,7 @@ def test_listing_numbers_may_be_mentioned(profile, cfg):
     "I'm based in the United States.",
 ])
 def test_implied_us_authorization_rejected(profile, cfg, claim):
-    d = draft(GOOD_BODY.replace("Open to a short call", claim + " Open to a short call"))
+    d = draft(GOOD_BODY.replace("I'd love to connect", claim + " I'd love to connect"))
     assert any("US work authorization" in p for p in problems(d, job(), profile, cfg))
 
 
@@ -91,7 +95,7 @@ def test_email_hook_must_come_from_the_listing(profile, cfg):
 
 
 def test_email_too_long_rejected(profile, cfg):
-    long_body = GOOD_BODY.replace("Open to a short call", "word " * 150 + "Open to a short call")
+    long_body = GOOD_BODY.replace("I'd love to connect", "word " * 150 + "I'd love to connect")
     assert any("too long" in p for p in problems(draft(long_body), job(), profile, cfg))
 
 
@@ -103,7 +107,7 @@ def test_email_too_long_rejected(profile, cfg):
     ("Happy to do a paid trial.", "trial"),
 ])
 def test_forbidden_content_rejected(profile, cfg, text, needle):
-    d = draft(GOOD_BODY.replace("Open to a short call", text + " Open to a short call"))
+    d = draft(GOOD_BODY.replace("I'd love to connect", text + " I'd love to connect"))
     assert any(needle in p for p in problems(d, job(), profile, cfg))
 
 
@@ -133,7 +137,7 @@ def test_kit_requires_kit(profile, cfg):
 def test_trial_allowed_when_enabled(profile, cfg):
     cfg = copy.deepcopy(cfg)
     cfg["offer_paid_trial"] = True
-    d = draft(GOOD_BODY.replace("Open to a short call", "Happy to do a short paid trial. Open to a short call"))
+    d = draft(GOOD_BODY.replace("I'd love to connect", "Happy to do a short paid trial. I'd love to connect"))
     assert problems(d, job(), profile, cfg) == []
 
 
@@ -259,3 +263,82 @@ def test_applied_message_with_metrics_rejected(profile, cfg):
     d = Draft(job_key="k1", outreach_type="application_brief", kit={"cover_note": "Hello", "form_answers": []},
               network={"after_accept_message": "Thanks for connecting! I cut API latency by 30% on a client project."})
     assert any("LinkedIn message" in p for p in problems(d, j, profile, cfg))
+
+
+WARM_BODY = ("Hi Rocketship team,\n\n"
+             "I came across Rocketship and found what you're building interesting. Scheduling software that "
+             "lets small clinics run their day without phone tag sounds genuinely useful.\n\n"
+             "I'm a backend engineer with 3 years building production APIs, mainly in Django and "
+             "PostgreSQL. Recently I've been speeding up Django endpoints with Redis caching for a client project.\n\n"
+             "I also use Claude Code daily in my development workflow.\n\n"
+             "I've attached my resume for some context on my experience. I'd love to connect and explore whether "
+             "there might be an opportunity to contribute to what you're building.\n\n"
+             "Best,\nAlex Example")
+
+
+def test_a_warm_email_in_its_own_words_passes(profile, cfg):
+    """The opener paraphrases the listing (no pasted hook), with a 'Best,' sign-off."""
+    assert drafter.email_shape_problems(draft(WARM_BODY), job()) == []
+
+
+@pytest.mark.parametrize("stiff", [
+    "Scheduling software for clinics is a good problem: the clinic keeps the final say.",
+    "Clinic scheduling is a compelling direction.",
+    "My resume is attached, and that project is the something I built.",
+])
+def test_template_sounding_emails_are_rejected(stiff):
+    body = WARM_BODY.replace("I also use Claude Code daily in my development workflow.", stiff)
+    assert any("reads like a template" in p for p in drafter.email_shape_problems(draft(body), job()))
+
+
+@pytest.mark.parametrize("intro", [
+    "I'm a software engineer at a software services company.",
+    "I work at a dev agency building client apps.",
+    "I was outsourced to a US client's team.",
+    "I'm at a consultancy that builds web apps.",
+])
+def test_outreach_never_describes_the_employers_business(profile, cfg, intro):
+    body = WARM_BODY.replace("I also use Claude Code daily in my development workflow.", intro)
+    assert any("employer's business" in p for p in problems(draft(body), job(), profile, cfg))
+
+
+def test_a_warm_email_passes_every_check(profile, cfg):
+    assert problems(draft(WARM_BODY), job(), profile, cfg) == []
+
+
+def test_hook_must_be_what_they_build_and_said_in_your_own_words(profile, cfg):
+    title_hook = draft(hook="Backend Engineer")
+    assert any("hook is the job title" in p for p in drafter.email_shape_problems(title_hook, job()))
+    pasted = draft(WARM_BODY.replace("Scheduling software that lets small clinics run their day",
+                                     "Startup building scheduling software for clinics, which lets clinics run their day"),
+                   hook="startup building scheduling software for clinics")
+    assert any("word for word" in p for p in drafter.email_shape_problems(pasted, job()))
+    plural = draft(WARM_BODY, hook="scheduling software for clinic")   # "clinics" in the body still counts
+    assert not any("doesn't use its hook" in p for p in drafter.email_shape_problems(plural, job(
+        description="Startup building scheduling software for clinic owners.")))
+
+
+@pytest.mark.parametrize("company,short", [
+    ("Kumo Labs K.K.", "Kumo Labs"), ("Ledgerly Technologies", "Ledgerly"), ("Acme, Inc.", "Acme"),
+    ("Lime Labs Pty Ltd", "Lime Labs"), ("Stripe", "Stripe"), ("Technologies", "Technologies"),
+])
+def test_greeting_name_drops_legal_suffixes(company, short):
+    assert drafter.greeting_name(company) == short
+
+
+def test_listing_block_gives_the_greeting_name_and_a_legal_name_greeting_is_rejected():
+    block = drafter.job_block(job(company="Kumo Labs K.K."), 500)
+    assert "Greeting name: Kumo Labs\n" in block and "Company: Kumo Labs K.K.\n" in block
+    legal = draft(WARM_BODY.replace("Hi Rocketship team,", "Hi Rocketship Inc. team,"))
+    assert any("legal name" in p for p in drafter.email_shape_problems(legal, job()))
+    assert not any("legal name" in p for p in drafter.email_shape_problems(draft(WARM_BODY), job()))
+
+
+@pytest.mark.parametrize("text,leak", [
+    ("Your fit score for me was high.", True), ("My match score is 85.", True), ("I scored 92 on your role.", True),
+    ("That's an 88/100 fit.", True), ("The evidence: Django in production.", True), ("I made your shortlist.", True),
+    ("I cut prompt-injection success from 47% to 3% with automated scoring.", False),
+    ("I built a scoring service for credit risk.", False),
+])
+def test_score_leaks_are_caught_but_your_own_words_are_not(text, leak):
+    assert bool(drafter.SCORE_LEAK.search(text)) is leak

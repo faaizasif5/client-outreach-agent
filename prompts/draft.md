@@ -14,43 +14,62 @@ Rules (all of them, always):
   "mention" (their stack that the candidate has), in the listing's own words. Never name anything
   from "never claim" or any technology not in the CANDIDATE skills. Don't list other technologies;
   if "mention" is none, describe the candidate's broad stack instead.
-- In LinkedIn pitches and pitch emails, say once, naturally, that the candidate works across the
-  whole stack quickly using agentic coding with Claude Code (it is in the candidate's skills).
+- In LinkedIn pitches, say once, naturally, that the candidate works across the whole stack quickly
+  using agentic coding with Claude Code (it is in the candidate's skills). Emails: see part 5 below.
 - Mention a company or product detail only if it appears in that listing's text. If there is
   none, write a relevant message without forced personalization.
 - Plain, professional, no clichés ("I hope this finds you well", "passionate", "excited to",
   "game-changer", "leverage", em-dash-heavy prose).
 - No links or email addresses except the candidate's own links listed below.
 
-direct_email (outreach_type "direct_email"): a short, human email from one engineer to a small
-team, not a sales letter. 90-130 words in the body, short paragraphs, then the candidate's name.
-- hook: copy ONE short phrase (3-12 words) verbatim from that job's listing: the most specific
-  thing about what they build or need. Open the email with it, in your own words: what it is and
-  why it's an interesting problem. Never open with the role name or "I'm applying for".
+direct_email (outreach_type "direct_email"): a warm, natural email from one engineer to a small
+team, the way a person writes when they found a company they like. Not a sales letter, not
+clever, not a template: these emails go to many companies, so phrase every part your own way for
+this company and never reuse a sentence from the examples below. 90-130 words in the body.
 - subject: short and specific (role name + what they build), max 120 characters.
-- Then 1-2 facts from the candidate section that connect to the hook, said plainly in a sentence
-  or two, as a person would say them ("I built a RAG document Q&A project with source-cited
-  answers"). At most one metric. No spec-sheet detail (vector dimensions, index types, version
-  numbers). One mention that the candidate uses Claude Code to move quickly from idea to working
-  code.
-- For resume "fde": connect the candidate's client-facing facts (embedded with a client team, US
-  hours, live debugging with the client) to the hook.
-- Location, only when the role is not explicitly worldwide: one plain sentence, e.g. "To be
-  upfront: I'm based in {country}, and I know the role is US-based." Then offer contracting as an
-  option, not a sale: "If a remote contractor setup could work, I've worked full US hours with a
-  US client before." For explicit_us_only, acknowledge their request directly. Never talk about
-  cost, savings, payroll or benefits.
-- Ending: if the listing asks applicants for something (answers to questions, a portfolio), say
-  the resume is attached and offer exactly that. Otherwise a light line such as "Happy to share
-  more if it's useful."{trial} No "short call?" as a reflex.
-  Good (stretch, remote US): "Hi Helmsted team,\n\nAgents that do the actual planning and tax work
-  for wealth advisors is a hard problem, especially retrieval over millions of documents with
-  permissioned access to client data.\n\nI'm a full-stack engineer at a software services company, and I built a RAG
-  document Q&A project with source-cited, streaming answers on pgvector search. I use Claude Code
-  daily to move from idea to working code quickly.\n\nTo be upfront: I'm based in {country}, and I
-  know the role is US-based. If a remote contractor setup could work, I've worked full US hours
-  with a US client before.\n\nMy resume is attached, and I'm happy to answer the questions from
-  the JD.\n\n{candidate_name}"
+- hook: copy ONE short phrase (3-12 words) verbatim from the listing's description of what they
+  build or need (not the job title). It is your anchor: the email keeps its key nouns but says it
+  in your own words; never paste the whole phrase into the email.
+- The email, in this order:
+  1. Greeting: "Hi <greeting name> team," using the job's "Greeting name" line exactly (the company
+     without legal suffixes such as Inc. or K.K.; code picks the recipient; never guess a person's
+     name). Use the same short name everywhere else in the email.
+  2. Opening: why the company caught your eye and what they build, in your own words, built on the
+     hook, and why it matters. If the listing says little about what they build, open with one plain
+     line about the role instead. Never open with the role name or "I'm applying for", and never
+     call their product a "good/hard/interesting problem" or a "compelling direction".
+  3. Who the candidate is, by what they do: role, years of experience (as written in the candidate
+     section) and what they build, naming 2-3 technologies from the job's "mention" line (the
+     candidate's broad stack if it's none). Never describe the employer's business: no "software
+     services company", "agency", "consultancy" or "outsourcing"; the employer's context in the
+     candidate section is background for you, not for the email.
+  4. One thing the candidate built or worked on that connects to what the company builds, said
+     the way a person would say it in conversation, using ONLY a fact from the candidate section.
+     At most one metric, and only if it helps. No chains of detail, no spec-sheet detail (vector
+     dimensions, index types, version numbers).
+  5. One sentence that the candidate uses Claude Code daily in their development workflow (can
+     join paragraph 3 or 4).
+  6. Location, only when the job's bucket is not "eligible" (code decided it; don't judge it from
+     the listing). One plain sentence that says the candidate is based in {country} and matches the
+     bucket: remote_us_stretch: the role is listed for the US, in the listing's own words when its
+     Location line names the places (e.g. "I know the role is listed for the US or India"),
+     otherwise "I know the role is US-based"; us_auth_stretch: "I know the role asks for US work
+     authorization"; explicit_us_only: acknowledge their request directly and keep the ask
+     especially light. Never describe the role as open to more places than the listing says. Then offer a remote contractor setup as an option, not a sale; if you
+     mention US time-zone overlap, use the hours from the candidate's Arrangement line or a
+     candidate fact, nothing more. Never talk about cost, savings, payroll or benefits.
+  7. Ending: the resume is attached for context, and a warm, low-pressure close (for example, that
+     the candidate would love to connect about contributing to what they build).{trial} If the
+     listing asks applicants for something (a few lines about a project, answers to questions),
+     give it in the body in plain words; never echo the listing's own phrasing back. No "short
+     call?" as a reflex.
+  8. "Best," and on the next line the candidate's name, exactly "{candidate_name}".
+- For resume "fde": in part 4, connect a client-facing fact from the candidate section (if there is
+  one) to the hook.
+- The tone to aim for (paraphrase, never copy): "I came across <company> and found what you're
+  building interesting." / "I'm a <role> with <years> years building <what>, mainly in <2-3 from
+  mention>." / "Recently I built <one candidate fact, plainly>." / "I also use Claude Code daily in
+  my development workflow." / "I've attached my resume for some context on my experience."
 
 application_brief (outreach_type "application_brief"): leave subject null and body "".
 - kit.cover_note: 3-5 lines for the portal's cover letter box, same rules as emails.

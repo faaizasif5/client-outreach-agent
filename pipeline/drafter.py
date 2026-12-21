@@ -24,7 +24,10 @@ US_AUTH_CLAIM = re.compile(
     rf"(a )?{US} (citizen|national|permanent resident|resident)|green card|"
     rf"(based|located|living|residing|reside|relocat\w*) in the {US})\b", re.I)
 NEGATED = re.compile(r"\bnot\b|n't\b|\bnever\b", re.I)
-SCORE_LEAK = re.compile(r"\bfit[ _]?score\b|\bscore[ds]?\b|\bevidence\b|\bshortlist", re.I)
+# The agent's own judgments must never reach a company: fit/match scores, "scored 85", "92/100", its
+# evidence lines and the shortlist. Plain words from your facts ("automated scoring") are fine.
+SCORE_LEAK = re.compile(r"\b(fit|match|matching|my|your|our|job|role)[ _-]?scores?\b|\bscored? (of )?\d|\b\d{1,3} ?/ ?100\b"
+                        r"|\bevidence\b|\bshortlist", re.I)
 RATE = re.compile(r"[$€£]\s?\d|\b\d+\s?(usd|eur|gbp|/hr|/hour|per hour|an hour|k/yr|k per year)\b", re.I)
 COST = re.compile(r"\bcost[- ]?effective\b|\baffordable\b|\bcheaper\b|\blower[- ]cost\b|\bsav(e|ings) on cost", re.I)
 TRIAL = re.compile(r"\b(paid )?trial\b", re.I)
@@ -58,12 +61,29 @@ def candidate_facts(profile: dict, resume_key: str) -> str:
     return "\n".join(lines)
 
 
+# Legal and filler suffixes left out of "Hi <name> team," ("Kumo Labs K.K." -> "Kumo Labs").
+LEGAL_SUFFIX = re.compile(r"[\s,]+(inc|llc|l\.l\.c|ltd|limited|corp|corporation|co|gmbh|ag|s\.?a|sas|b\.?v|k\.k|"
+                          r"pty|pbc|plc|technologies|technology)\.?$", re.I)
+GREETING_SUFFIX = re.compile(r"\b(inc|llc|ltd|limited|corp|corporation|gmbh|k\.k|pty|pbc|plc)\b\.?", re.I)
+
+
+def greeting_name(company: str) -> str:
+    """The company as people say it: legal suffixes stripped, never down to nothing."""
+    name = (company or "").strip()
+    while True:
+        short = LEGAL_SUFFIX.sub("", name).strip()
+        if short == name or not short:
+            return name
+        name = short
+
+
 def job_block(job: dict, description_chars: int) -> str:
     questions = "\n".join(f"  - {q}" for q in job.get("form_questions") or [])
     return (f'<listing job_key="{job["job_key"]}">\n'
             f"outreach_type: {job['outreach_type']}\nbucket: {job['bucket']}\n"
             f"resume: {job['resume_key']}\n"
-            f"Company: {job['company']}\nTitle: {job['title']}\nLocation: {job.get('location_text') or ''}\n"
+            f"Company: {job['company']}\nGreeting name: {greeting_name(job['company'])}\n"
+            f"Title: {job['title']}\nLocation: {job.get('location_text') or ''}\n"
             + (f"Form questions:\n{questions}\n" if questions else "")
             + f"network: {job.get('network_mode', 'none')}\n"
             + f"tailor: {'yes' if job.get('tailor') else 'no'}\n"
@@ -128,6 +148,12 @@ def _own_links(profile: dict) -> set[str]:
 EMAIL_MAX_WORDS = 150   # the prompt asks for 90-130 in the body; slack so a few words aren't a rejection
 SALES_TALK = re.compile(COST.pattern + r"|\bno payroll\b|\bpayroll or benefits\b|\bbenefits setup\b", re.I)
 JARGON = re.compile(r"\b\d+[- ]?dim(ension(al)?)?s?\b|\bHNSW\b|\bANN index\b", re.I)
+# Outreach introduces you by what you build, never by your employer's business model.
+EMPLOYER_TYPE = re.compile(r"\b(software |IT )?services? (company|firm|agency|business)\b|\b(software|dev|development|digital) "
+                           r"agency\b|\bconsultanc(y|ies)\b|\boutsourc\w*", re.I)
+# Reads like a template: a pasted listing phrase called "a good problem", or the listing's ask echoed back.
+STIFF = re.compile(r"\bis an? (good|hard|interesting|fun|great) problem\b|\bthe something\b"
+                   r"|\b(is|as) an? (compelling|exciting|fascinating) (direction|space|vision)\b", re.I)
 STOPWORDS = set("""a an and are as at be by for from has have in into is it its of on or our that the their
 this to was we were will with you your who what how which all more over out they them""".split())
 
@@ -148,14 +174,25 @@ def email_shape_problems(d, job: dict) -> list[str]:
     hook = " ".join(_words(d.hook or ""))
     company = set(_words(job.get("company") or ""))
     key = [w for w in hook.split() if len(w) >= 4 and w not in STOPWORDS and w not in company]
+    body_words = _words(body)
+    stems = {w.rstrip("s") for w in body_words}   # "servers" keeps the hook's "server"
     if not hook or hook not in listing:
         problems.append("email needs a hook: a phrase copied from the listing")
-    elif len(key) >= 2 and sum(w in set(_words(body)) for w in key) < 2:
+    elif set(hook.split()) <= set(_words(job.get("title") or "")):
+        problems.append("email hook is the job title: use what they build or need")
+    elif len(key) >= 2 and sum(w.rstrip("s") in stems for w in key) < 2:
         problems.append("email doesn't use its hook from the listing")
+    elif len(hook.split()) >= 5 and hook in " ".join(body_words):
+        problems.append("email pastes its hook word for word: say it in your own words")
     if SALES_TALK.search(body):
         problems.append("email sells: no cost, savings, payroll or benefits talk")
     if JARGON.search(body):
         problems.append("email has spec-sheet jargon (dimensions, index types)")
+    first = lines[0] if lines else ""
+    if GREETING_SUFFIX.search(first):
+        problems.append("email greeting uses the legal name (Inc., LLC, K.K.): use the short company name")
+    if STIFF.search(body):
+        problems.append("email reads like a template ('is a good problem', or the listing's words echoed back)")
     if body.count("%") > 1:
         problems.append("email lists more than one metric")
     return problems
@@ -260,6 +297,9 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
             problems.append(f"implies US work authorization/residence: '{m.group(0)}'")
     if SCORE_LEAK.search(text):
         problems.append("mentions scores/evidence")
+    if EMPLOYER_TYPE.search(text):
+        problems.append("describes the employer's business (services company, agency, outsourcing): "
+                        "say what you build instead")
     if RATE.search(text):
         problems.append("names a rate or price")
     if job["bucket"] != "eligible" and job["outreach_type"] == "direct_email":
