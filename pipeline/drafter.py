@@ -25,9 +25,11 @@ US_AUTH_CLAIM = re.compile(
     rf"(based|located|living|residing|reside|relocat\w*) in the {US})\b", re.I)
 NEGATED = re.compile(r"\bnot\b|n't\b|\bnever\b", re.I)
 # The agent's own judgments must never reach a company: fit/match scores, "scored 85", "92/100", its
-# evidence lines and the shortlist. Plain words from your facts ("automated scoring") are fine.
+# evidence lines and the shortlist. Plain words from your facts ("automated scoring") are fine, and so
+# are "evidence" and "shortlist" when the listing uses them (a legal or recruiting product).
 SCORE_LEAK = re.compile(r"\b(fit|match|matching|my|your|our|job|role)[ _-]?scores?\b|\bscored? (of )?\d|\b\d{1,3} ?/ ?100\b"
-                        r"|\bevidence\b|\bshortlist", re.I)
+                        r"|\bevidence\s*(:|[-\u2013\u2014]\s)|\b(my|your|the|our) shortlist\b", re.I)
+LISTING_WORDS = re.compile(r"\bevidence\b|\bshortlist", re.I)
 RATE = re.compile(r"[$€£]\s?\d|\b\d+\s?(usd|eur|gbp|/hr|/hour|per hour|an hour|k/yr|k per year)\b", re.I)
 COST = re.compile(r"\bcost[- ]?effective\b|\baffordable\b|\bcheaper\b|\blower[- ]cost\b|\bsav(e|ings) on cost", re.I)
 TRIAL = re.compile(r"\b(paid )?trial\b", re.I)
@@ -300,7 +302,8 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
     for m in US_AUTH_CLAIM.finditer(text):
         if not NEGATED.search(m.group(0)):
             problems.append(f"implies US work authorization/residence: '{m.group(0)}'")
-    if SCORE_LEAK.search(text):
+    listing = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    if SCORE_LEAK.search(text) or any(w.lower() not in listing for w in LISTING_WORDS.findall(text)):
         problems.append("mentions scores/evidence")
     if EMPLOYER_TYPE.search(text):
         problems.append("describes the employer's business (services company, agency, outsourcing): "

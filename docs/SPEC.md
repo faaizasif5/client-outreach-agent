@@ -667,7 +667,8 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
     good/hard/interesting problem", "is a compelling direction", "the something"). Every outreach text
     (email, portal kit, LinkedIn) is rejected if it describes the employer's business instead of the
     candidate, or leaks the agent's own judgments (fit/match scores, "92/100", evidence lines, the
-    shortlist); the candidate's own facts may still say "scoring" (e.g. "automated scoring").
+    shortlist); the candidate's own facts may still say "scoring" (e.g. "automated scoring"),
+    and "evidence" or "shortlist" is fine when the listing itself uses that word.
   - The price-mention A/B test (variant `a` said "cost-effective") is retired; no email talks about cost.
     Old applications keep their variant for the stats. Never name a rate in the first email.
   - Never imply US work authorization or US citizenship.

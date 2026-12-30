@@ -342,3 +342,19 @@ def test_listing_block_gives_the_greeting_name_and_a_legal_name_greeting_is_reje
 ])
 def test_score_leaks_are_caught_but_your_own_words_are_not(text, leak):
     assert bool(drafter.SCORE_LEAK.search(text)) is leak
+
+
+@pytest.mark.parametrize("line,listing,blocked", [
+    ("I liked how you trace an argument back to its evidence.", "Helps lawyers connect law and evidence.", False),
+    ("Helping recruiters shortlist people faster matters.", "We shortlist candidates for recruiters.", False),
+    ("I liked how you trace an argument back to its evidence.", "Helps lawyers win.", True),      # not their word
+    ("Helping recruiters shortlist people faster matters.", "Lawyers need evidence.", True),       # a different word
+    ("The evidence: Django in production.", "Helps lawyers connect law and evidence.", True),      # the agent's notes
+    ("Evidence - Django in production.", "Helps lawyers connect law and evidence.", True),
+    ("I made your shortlist.", "We shortlist candidates for recruiters.", True),
+    ("Your fit score is high.", "Fit score software with evidence.", True),
+])
+def test_evidence_is_fine_when_it_is_what_the_company_does(profile, cfg, line, listing, blocked):
+    j = job(description=job()["description"] + " " + listing)
+    found = problems(draft(GOOD_BODY.replace("I also use Claude Code", line + " I also use Claude Code")), j, profile, cfg)
+    assert any("scores/evidence" in p for p in found) == blocked, found
