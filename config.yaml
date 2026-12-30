@@ -364,6 +364,7 @@ stack:
     vector search: ['pgvector', 'pinecone', 'vector (database|db|search)']
     ai agents: ['ai[- ]agents?', 'agentic(?! coding)']
     langchain: ['langchain']
+    langgraph: ['lang ?graph']
     claude code: ['claude code', 'agentic coding']
     go: ['golang', '(?-i:\bGo\b)(?=\s*(,|/|\)|and\b|or\b))', '(?<=\w[ (/])(?-i:Go\b)']   # capital "Go" mid-sentence
     rust: ['\brust\b']
@@ -383,6 +384,7 @@ stack:
     pytorch: ['pytorch']
     tensorflow: ['tensorflow']
     firebase: ['firebase']
+    supabase: ['supabase']
     mapbox: ['mapbox']
   mention_max: 4               # technologies from their stack the message should lean on
   max_unasked: 2               # technologies a draft may name that the listing didn't ask for
