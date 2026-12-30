@@ -10,7 +10,7 @@ names in any tracked file (spec, prompts, config, tests). Use the fake data from
 `resume_filename`). Location is profile data, never code: `country` and `utc_offset_hours` are
 required (drafts say "based in <country>", the local day uses the offset, eligibility adds both to
 `home_region_ok`); never hard-code a country, city or UTC offset. Never commit `.env`, `credentials.json`, tokens,
-`data/`, `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, `candidate/bullets.yaml`, `candidate/projects.yaml`, `candidate/studio_bullets.yaml`,
+`data/`, `candidate/profile.yaml`, `candidate/resumes/`, `candidate/latex/`, `candidate/bullets.yaml`, `candidate/projects.yaml`, `candidate/studio_bullets.yaml`, `candidate/extra_bullets.yaml`,
 `snapshots/`, `applications/`, `logs/`, `reports/`, `tools/`.
 
 ## Current state
@@ -36,6 +36,10 @@ Decisions that changed the original spec (details in SPEC section 0):
   Crashes are recorded; expired Google/Claude logins push an alert right away. An expired Google
   sign-in opens a browser to sign in again and the run continues (`google.reauth_timeout_seconds`).
   A logged-out Claude CLI skips the run and pushes once a day (`main.alert_skipped_run`).
+- Resumes built per job (2026-12-31, `pipeline/job_resume.py`, SPEC 11a): for any email/portal job Claude picks
+  projects and bullet IDs in the drafting call, or keeps the standard resume. Bullets come only from the user's resumes or
+  `candidate/extra_bullets.yaml` entries with `approved: true` (never set that without the user's yes). Code
+  trims to one page; the standard PDF is the fallback. A role with no PDF (`fde`) starts from fullstack with an `angle`.
 - Resume attachment name comes from `resume_filename` in the gitignored profile, not `config.yaml`.
 - YC: three pages (`config/yc_selectors.yaml`), one read with the user's own saved session
   (`main.py yc-login`); never store or type a password; never send logged-in pages to Claude.

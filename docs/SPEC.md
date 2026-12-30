@@ -38,6 +38,9 @@ updated to match, and this list is the quick summary.
 - **Public repo:** the repo is public, so this spec, the prompts, config and tests use fake profile data
   only. The real profile, resume file name and contact details live in the gitignored `candidate/profile.yaml`.
 - **Tailored resumes:** plain-marker templates built from your own `.tex` files (no Jinja: not in the library list).
+- **Resumes built at runtime (2026-12-31, section 11a):** any email or portal job may get its own resume, not only fit >= 80
+  (`tailoring.min_fit` is gone; `tailoring.enabled`). Claude also picks the projects; code trims to one page instead of
+  rejecting; extra bullets need your approval; a role without its own PDF (forward deployed) keeps its angle.
 - **Cold emails (2026-12-16: warmer):** a natural opener ("I came across X and found what you're
   building interesting"), then what they build in your own words, anchored on a phrase from the
   listing (the hook); who you are and your main stack, recent work said plainly, Claude Code in your
@@ -136,7 +139,8 @@ job-agent/
 │   ├── contacts.py            # extract emails/apply URLs, route to email or sheet
 │   ├── people.py              # founders/team from YC page + company site, LinkedIn search links
 │   ├── keyword_match.py       # includes role-title keywords (e.g. forward deployed engineer)
-│   ├── resume_builder.py      # Phase 3: tailored resume from template + checks
+│   ├── resume_builder.py      # Phase 3: resume templates, bullet bank, LaTeX compile
+│   ├── job_resume.py          # Phase 3: a resume built for one job, always one page
 │   ├── scorer.py              # Claude call #1
 │   ├── drafter.py             # Claude call #2
 │   └── claude_cli.py          # wrapper: retries, timeouts, JSON + Pydantic
@@ -167,7 +171,7 @@ job-agent/
 Added while building: `pipeline/stack.py` (stack matching), `pipeline/outreach.py` (liveness -> drafting ->
 Gmail/Sheets stage), `pipeline/schedule.py` (24-hour run guard), `outputs/stats.py` (weekly stats),
 `config/yc_selectors.yaml`, `scripts/install_task.ps1` (Windows task), `candidate/latex/*.tex.tmpl` +
-`candidate/bullets.yaml` (tailored resumes), `tools/tectonic/` (LaTeX compiler, gitignored),
+`candidate/bullets.yaml` and `candidate/extra_bullets.yaml` (resumes built per job), `tools/tectonic/` (LaTeX compiler, gitignored),
 `data/yc_browser_profile/` (YC session, gitignored).
 Resume studio (section 11b): `webui/server.py` + `webui/static/` (local page), `pipeline/tailor.py`
 (sessions, drafts, Ask Claude, review), `pipeline/projects_library.py`, `pipeline/studio_usage.py`,
@@ -671,27 +675,33 @@ Written in Claude call #2 alongside the emails and kits (no extra call). `Status
 
 **Never in the email body:** scores, reasons, evidence. Those go only in the digest.
 
-## 11a. Tailored Resumes (Phase 3, top matches only)
-For jobs with fit >= 80, the tool can produce a resume adjusted to the role. Claude never edits LaTeX directly.
+## 11a. Resumes Built per Job (Phase 3; at runtime since 2026-12-31)
+For every email and portal application, the drafting call decides whether the standard resume already
+shows the most relevant work or a resume built for that job would show more of it. No extra Claude
+call. Claude never edits LaTeX and never writes bullets. `tailoring.enabled: false` turns it off.
 
 **Setup**
-- `candidate/latex/<resume_key>.tex.tmpl`: built from your own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%` and `%%SKILLS:<n>%%`, one per skills line written as `\textbf{Name}{: a, b, c}` (no Jinja: it is not in the library list). Each bullet list is named after the nearest heading command above it (`\resumeSubheading`, `\resumeProjectHeading`, `\resumeClientProject`, ...). A `\newif\ifX` version switch is resolved to the active branch when the template is built. Reordering skills for a job moves them to the front of their own line.
-- `candidate/bullets.yaml`: bullet bank built from the bullets in your own resumes, each with an ID, the exact text, and the profile facts it relies on. Only bullets you wrote or approved.
+- `candidate/latex/<resume_key>.tex.tmpl`: built from your own `.tex` resumes, with plain markers for the slots `%%SUMMARY%%`, `%%BULLETS:<section>%%` and `%%SKILLS:<n>%%`, one per skills line written as `\textbf{Name}{: a, b, c}` (no Jinja: it is not in the library list). Each bullet list is named after the nearest heading command above it (`\resumeSubheading`, `\resumeProjectHeading`, `\resumeClientProject`, ...). A `\newif\ifX` version switch is resolved to the active branch when the template is built.
+- `candidate/bullets.yaml`: bullet bank built from the bullets in your own resumes, each with an ID, the exact text, and the profile facts it relies on.
+- `candidate/extra_bullets.yaml` (optional, gitignored): more bullets, a list of `{id, section, text, approved}` where section is the project. **Only entries with `approved: true` are ever used**, so you have read every line before a company does.
 - Compiler: Tectonic (small, self-contained) or an existing pdflatex install.
 
-**How it works**
-1. In Claude call #2 (no extra call), for each top match Claude returns JSON:
-   `{resume_key, summary (max 3 sentences), bullet_ids (ordered, from the bank), skills_first (max 8, from the profile)}`
-2. Code renders the template, compiles to `applications/<job_key>/<resume file name>`.
-3. Checks before using it (all must pass, otherwise the standard resume PDF is attached):
-   - Compiles without errors and is exactly 1 page
-   - Every bullet ID exists in the bank; every skill exists in the profile
-   - The summary contains no number, company, or skill that isn't in the profile
-   - Escaping: special LaTeX characters in Claude's text are escaped by code
-4. The generated PDF and the JSON used are stored per application, so you know exactly what each company saw.
-5. The file name is always the profile's `resume_filename` (else `outreach.attachment_filename`), never the company name.
+**How it works** (`pipeline/job_resume.py`)
+1. Claude returns `resume_reason` (one short sentence, shown in the digest) and either `tailored: null` (standard resume) or
+   `{resume_key, summary (max 3 sentences), projects, bullet_ids (most relevant first), skills_first (max 8)}`.
+2. Code starts from the job's base resume. Projects may be left out or borrowed from your other resumes (at least 2 stay; your order). A project keeps one version: heading and bullets from the same resume, plus approved extras. Skills lines are only reordered. The rest of the layout never changes.
+3. Unknown IDs and bullets that repeat a chosen one are left out. A section with fewer picks than on your resume is topped up with its own bullets.
+4. A summary with a number, company or technology outside the profile, more than 3 sentences, or anything about US work status is replaced by your own.
+5. **Always one page:** if it runs over, the least relevant bullet goes (a section keeps one), then a project, and it compiles again. If it still can't fit or doesn't compile, the standard PDF is attached.
+6. The PDF and the choices behind it (`tailoring.json`) are stored per application in `applications/<job_key>/`, so you know exactly what each company saw.
+7. The file name is always the profile's `resume_filename` (else `outreach.attachment_filename`), never the company name.
+8. The digest says which resume each job got and why. For portal applications (you upload the resume yourself) the built PDF goes to your Drive and the tracker links that one, never the standard resume.
 
-**Not in scope:** new bullets written by Claude, layout changes, or a different resume per section.
+**Role without its own resume:** when the scorer picks a resume whose PDF doesn't exist (e.g. `fde`), the job
+starts from the fullstack resume and keeps that role as its `angle`: the profile summary of that role is
+added to the prompt, a built resume leads with it, and the email's customer-facing rule applies.
+
+**Not in scope:** bullets written by Claude without your approval, layout changes.
 
 ## 11b. Resume Studio (manual, separate from the daily run)
 A local page for tailoring a resume to one job by hand: `python main.py studio`. It shares the
@@ -981,7 +991,8 @@ Code enforces allowed transitions with a simple dict of `{from_status: {allowed_
 - FDE listing with "travel 30%" -> ineligible: travel; "occasional travel" -> allowed, flagged
 - "Do not apply if outside the US" -> stretch: explicit_us_only when enabled, ineligible when `pitch_explicit_us_only: false`
 - Stretch job with only a portal link but a founder LinkedIn -> Network tab pitch, never a portal kit
-- Tailored resume with an unknown bullet ID, an invented number, or 2 pages -> rejected, standard PDF attached
+- Built resume: unknown bullet left out, invented number -> own summary, 2 pages -> trimmed to 1; can't fit -> standard PDF attached
+- Unapproved extra bullet -> never offered; built portal resume -> the tracker links it, not the standard PDF
 - Network: no request ever goes to linkedin.com; connection notes always dropped; messages with numbers rejected; each person gets their own name; LinkedIn pitch rows keep the one-company rule
 - ATS confirmation email from a company with an open kit -> marked `applied`
 - Sheets API down -> rows queued in SQLite, written next run
@@ -1069,7 +1080,7 @@ Status (2026-10-25): all items built; live mode on. Phase 1 calibration labeling
 - [x] Reply detection
 - [x] Auto-mark `no_response` 21 days after sending with no reply
 - [x] Weekly stats in Monday digest (incl. reply rate by role type: fde vs others, and pitch variant a vs b for rows from before the A/B test was retired)
-- [x] Tailored resumes (section 11a): LaTeX templates, bullet bank, Tectonic compile, 1-page and fact checks, fallback to standard PDF
+- [x] Resumes built per job (section 11a): LaTeX templates, bullet bank, project choice, Tectonic compile, trimmed to 1 page, fact checks, fallback to standard PDF
 - [x] Add We Work Remotely if not done
 - [x] YC scraper (section 7a): Playwright + selector YAML, health checks, snapshot saving, automatic selector repair, manual-fix prompt, auto-disable after 2 failed weeks
 **Exit criteria:** every job traceable from discovery to current status and outcome.

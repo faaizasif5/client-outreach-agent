@@ -64,7 +64,9 @@ class FakeClaude:
                 mention = [] if not mention_line or mention_line.group(1) == "none" else mention_line.group(1).split(", ")
                 stack_bit = f" I work with {', '.join(mention[:2])}." if mention else ""
                 tailored = None
-                if "tailor: yes" in block:
+                reason = "Already leads with Django work" if "tailor: yes" in block else None
+                if "tailor: yes" in block and self.tailor_summary:
+                    reason = "Leads with Django work"
                     rkey = re.search(r"resume: (\w+)", block).group(1)
                     ids = re.findall(r"^  ([\w-]+) \[", prompt, re.M)
                     tailored = {"resume_key": rkey, "summary": self.tailor_summary,
@@ -84,12 +86,12 @@ class FakeClaude:
                     body = (EMAIL_BODY if bucket == "eligible" else STRETCH_BODY) + stack_bit
                     results.append({"job_key": key, "outreach_type": otype, "subject": "Backend role",
                                     "hook": hook, "body": f"What you're building around {hook} caught my eye. " + body,
-                                    "network": network, "tailored": tailored})
+                                    "network": network, "tailored": tailored, "resume_reason": reason})
                 else:
                     results.append({"job_key": key, "outreach_type": otype, "subject": None, "body": "",
                                     "kit": {"cover_note": "I build Django APIs." + stack_bit, "form_answers": [
                                         {"question": "Why us?", "answer": "The product fits my Django work."}]},
-                                    "network": network, "tailored": tailored})
+                                    "network": network, "tailored": tailored, "resume_reason": reason})
             return schema.model_validate({"results": results}), usage
         self.calls += 1
         self.prompts.append(prompt)

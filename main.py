@@ -399,7 +399,7 @@ def setup_google(conn, profile: dict) -> str:
     api, now = ctx["sheets"], datetime.now(timezone.utc)
     uploaded = []
     resumes = profile.get("resumes") or {}
-    if not conn.execute("SELECT 1 FROM drive_files").fetchone():
+    if not conn.execute("SELECT 1 FROM drive_files WHERE resume_key NOT LIKE '%:%'").fetchone():
         folder = api.create_folder("Job Tracker Resumes")
         for key, entry in resumes.items():
             path = ROOT / entry["file"] if isinstance(entry, dict) and entry.get("file") else None
@@ -417,7 +417,9 @@ def update_resumes(conn, profile: dict, api, now: datetime) -> str:
     links keep working). Only PDFs changed since their last upload are sent."""
     resumes = profile.get("resumes") or {}
     updated, same, missing = [], [], []
-    for key, file_id, uploaded_at in conn.execute("SELECT resume_key, file_id, uploaded_at FROM drive_files"):
+    rows = conn.execute("SELECT resume_key, file_id, uploaded_at FROM drive_files "
+                        "WHERE resume_key NOT LIKE '%:%'").fetchall()      # job:... = built for one job, never replaced
+    for key, file_id, uploaded_at in rows:
         entry = resumes.get(key)
         path = ROOT / entry["file"] if isinstance(entry, dict) and entry.get("file") else None
         if not path or not path.is_file():

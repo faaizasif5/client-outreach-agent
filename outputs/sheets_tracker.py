@@ -5,6 +5,7 @@ import json
 import logging
 import re
 from datetime import datetime, timedelta
+from pathlib import Path
 
 from db import repo
 
@@ -346,7 +347,7 @@ def _format_requests(gids: dict) -> list[dict]:
 
 def application_row(job: dict, app: dict, fit: int | None, why: str, resume_link: str | None, kit_link: str) -> list:
     return [app["job_key"], app["created_at"][:10], safe(job["company"]), safe(job["title"]),
-            hyperlink(job.get("apply_url"), "Apply \u2197"), hyperlink(resume_link, f"{app['resume_key']} PDF \u2197"),
+            hyperlink(job.get("apply_url"), "Apply \u2197"), hyperlink(resume_link, "built for this job \u2197" if job.get("built") else f"{app['resume_key']} PDF \u2197"),
             fit if fit is not None else "", safe(why), kit_link, label(app["status"]), "", ""]
 
 
@@ -528,8 +529,9 @@ def rebuild_rows(conn, profile_links: dict) -> list[tuple[str, str, list]]:
                           "LIMIT 1", (app["job_key"],)).fetchone()
         if draft.get("kit"):
             out.append((KITS, app["job_key"], kit_row(app, draft["kit"], draft.get("standard_fields", ""))))
+        app["built"] = Path(app["resume_pdf_path"] or "").parent.parent.name == "applications"
         row = application_row(app, app, ev["fit_score"] if ev else None, ev["reason"] if ev else "",
-                              profile_links.get(app["resume_key"]), "__KIT__" if draft.get("kit") else "")
+                              profile_links.get(f"job:{app['job_key']}" if app["built"] else app["resume_key"]), "__KIT__" if draft.get("kit") else "")
         row[COL["Notes"]], row[COL["Outcome"]] = app["notes"] or "", label(app["outcome"])
         out.append((APPS, app["job_key"], row))
     return out

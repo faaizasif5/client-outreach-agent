@@ -12,7 +12,14 @@ class FakeSheetsApi:
     def __init__(self):
         self.tabs = {t: [list(h)] for t, h in st.HEADERS.items()}
         self.down = False
-        self.updates = []
+        self.updates, self.uploads = [], []
+
+    def create_folder(self, name):
+        return "folder1"
+
+    def upload_pdf(self, path, name, folder_id):
+        self.uploads.append(name)
+        return f"file{len(self.uploads)}", f"https://drive.test/built{len(self.uploads)}"
 
     def gids(self, sid):
         if self.down:

@@ -53,6 +53,14 @@ def isolated_resume_templates(tmp_path, monkeypatch):
     from pipeline import resume_builder
     monkeypatch.setattr(resume_builder, "LATEX_DIR", tmp_path / "no_latex")
     monkeypatch.setattr(resume_builder, "BULLETS", tmp_path / "no_bullets.yaml")
+    monkeypatch.setattr(resume_builder, "EXTRA", tmp_path / "no_extra_bullets.yaml")
+
+
+@pytest.fixture(autouse=True)
+def isolated_applications(tmp_path, monkeypatch):
+    """Resumes built in tests never land in the real applications/ folder."""
+    from pipeline import outreach
+    monkeypatch.setattr(outreach, "APPLICATIONS", tmp_path / "applications")
 
 
 @pytest.fixture(autouse=True)
