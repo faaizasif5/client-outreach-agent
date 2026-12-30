@@ -9,7 +9,7 @@ Every 24 hours it:
 1. Reads HN "Who is hiring", RemoteOK, We Work Remotely and YC startup jobs.
 2. Drops stale, onsite, region-locked and otherwise ineligible jobs (plain rules, no AI), based on
    the country and time zone in your profile.
-3. Scores the rest with Claude and picks the right resume (a tailored one for the best matches).
+3. Scores the rest with Claude and picks the right resume, or builds one for the job from your approved bullets.
 4. Prepares Gmail drafts, portal application kits (Google Sheet) and LinkedIn messages, up to a
    daily limit (by default 6 emails, 2 portal kits and 3 LinkedIn requests; `caps` in `config.yaml`).
 5. Emails you a digest with the full report and pings your phone.
@@ -34,13 +34,15 @@ py -3 -m venv .venv
    details. Set `country` and `utc_offset_hours` to where you live: the eligibility rules, the
    honest "based in ..." line in drafts and the daily schedule all use them. If your region isn't
    covered, edit `eligibility.home_region_ok` in `config.yaml`. List every fact, project and skill
-   you want used: drafts and tailored resumes are checked against this file.
+   you want used: drafts and built resumes are checked against this file.
 2. Put your resume PDFs in `candidate/resumes/` and list them under `resumes:` in the profile. The
    first one listed is your main resume (the studio starts from it).
-3. For tailored resumes and the studio: put each resume's LaTeX source in `candidate/latex/<key>.tex`
+3. For resumes built per job and the studio: put each resume's LaTeX source in `candidate/latex/<key>.tex`
    (the same keys as in the profile), put the [Tectonic](https://tectonic-typesetting.github.io/)
    executable at `tools/tectonic/tectonic.exe` (or set `tailoring.compiler` in `config.yaml`), then run
    `main.py build-templates` (builds the templates and the bullet bank).
+   Optional: more bullets for the daily run to choose from go in `candidate/extra_bullets.yaml`, a list of
+   `{id, section, text, approved}`; it only uses the ones you mark `approved: true`.
 4. Create a Google Cloud OAuth desktop client, save it as `credentials.json`, then run
    `main.py setup-google` (tracker sheet, resumes uploaded to Drive). Publish the OAuth app (or add
    yourself as a test user); in "Testing" mode Google expires the sign-in every 7 days.

@@ -1,14 +1,14 @@
-"""Tailored resumes (spec section 11a). Claude never edits LaTeX: it picks a summary, an order of
-pre-approved bullet IDs and up to 8 skills to list first. Code renders the template, escapes
-Claude's text, compiles with Tectonic, and rejects the result unless every check passes:
-1 page, known bullet IDs, profile skills only, and a summary with no number, company or skill
-that isn't in the profile. On any failure the standard PDF is attached instead.
+"""Resume templates, the bullet bank and LaTeX (spec section 11a). Claude never edits LaTeX: code
+escapes text, fills the templates and compiles with Tectonic. Building a resume for one job is in
+job_resume.py; the manual studio is in tailor.py.
 
 Templates: candidate/latex/<key>.tex.tmpl with %%SUMMARY%%, %%BULLETS:<section>%%, %%SKILLS:<n>%% (one per
-skills line such as \textbf{Frameworks}{: ...}; old templates may still have %%SKILLS_CORE%%)
+skills line such as \\textbf{Frameworks}{: ...}; old templates may still have %%SKILLS_CORE%%)
 markers (plain markers instead of Jinja: jinja2 is not in the spec's library list).
-Bullet bank: candidate/bullets.yaml, built from your own .tex resumes (bullets you wrote)."""
+Bullet bank: candidate/bullets.yaml, built from your own .tex resumes, plus the bullets you approved
+in candidate/extra_bullets.yaml."""
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -18,9 +18,11 @@ from pathlib import Path
 
 import yaml
 
+log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
 LATEX_DIR = ROOT / "candidate" / "latex"
 BULLETS = ROOT / "candidate" / "bullets.yaml"
+EXTRA = ROOT / "candidate" / "extra_bullets.yaml"
 STOPWORDS = {"i", "a", "an", "the", "and", "or", "with", "for", "of", "in", "on", "to", "at", "as", "by",
              "my", "me", "we", "us", "available", "strong", "strongest", "full", "python", "backend",
              "frontend", "engineer", "developer", "remote", "contractor"}
@@ -279,76 +281,27 @@ def available(resume_key: str, latex_dir: Path | None = None) -> bool:
     return (latex_dir / f"{resume_key}.tex.tmpl").is_file() and (latex_dir / f"{resume_key}.meta.json").is_file()
 
 
-def load_bank(path: Path | None = None) -> dict:
+def load_bank(path: Path | None = None, extra_path: Path | None = None) -> dict:
+    """Your resumes' bullets plus the approved ones in candidate/extra_bullets.yaml."""
     path = path or BULLETS
-    return yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else {}
+    bank = yaml.safe_load(path.read_text(encoding="utf-8")) or {} if path.exists() else {}
+    return {**load_extra(extra_path), **bank}
 
 
-def bank_for_prompt(resume_key: str, latex_dir: Path | None = None, bank: dict | None = None) -> str:
-    latex_dir = latex_dir or LATEX_DIR
-    meta = json.loads((latex_dir / f"{resume_key}.meta.json").read_text(encoding="utf-8"))
-    bank = bank if bank is not None else load_bank()
-    lines = []
-    for sid in meta["defaults"]:
-        for bid, b in bank.items():
-            if b["section"] == sid:
-                lines.append(f"  {bid} [{sid}]: {b['plain']}")
-    return "\n".join(lines)
-
-
-def _profile_words(profile: dict, extra: str) -> tuple[set[str], set[str]]:
-    from pipeline.drafter import _profile_text
-    text = f"{_profile_text(profile)} {profile.get('location', '')} {extra} " + " ".join(
-        e.get("company", "") + " " + e.get("title", "") for e in profile.get("experience") or [])
-    text += " " + " ".join(f"{k} {p.get('role', '')} {p.get('type', '')}" for k, p in (profile.get("projects") or {}).items())
-    words = {w.lower() for w in re.findall(r"[A-Za-z][\w.+#/-]*", text)}
-    numbers = set(re.findall(r"\d+", text))
-    return words, numbers
-
-
-def profile_skills(profile: dict, meta: dict) -> set[str]:
-    skills = {s.lower() for group in (profile.get("skills") or {}).values() for s in group or []}
-    return skills | {s.lower() for s in meta["core"]}
-
-
-def check_spec(spec, resume_key: str, profile: dict, bank: dict, meta: dict) -> list[str]:
-    problems = []
-    sections = set(meta["defaults"])
-    for bid in spec.bullet_ids:
-        if bid not in bank:
-            problems.append(f"unknown bullet id {bid}")
-        elif bank[bid]["section"] not in sections:
-            problems.append(f"bullet {bid} is not in the {resume_key} layout")
-    allowed = profile_skills(profile, meta)
-    problems += [f"skill not in profile: {s}" for s in spec.skills_first if s.lower() not in allowed]
-    sentences = [s for s in re.split(r"(?<=[.!?])\s+", spec.summary.strip()) if s]
-    if len(sentences) > 3:
-        problems.append(f"summary has {len(sentences)} sentences (max 3)")
-    words, numbers = _profile_words(profile, meta["summary"] + " " + " ".join(meta["core"]))
-    problems += [f"summary number not in profile: {n}" for n in re.findall(r"\d+", spec.summary) if n not in numbers]
-    for sentence in sentences:
-        for i, w in enumerate(re.findall(r"[A-Za-z][\w.+#/-]*", sentence)):
-            token = w.rstrip(".,;:")
-            if (i > 0 and token[:1].isupper() or re.search(r"[.+#/]", token)) and token.lower() not in words \
-                    and token.lower() not in STOPWORDS:
-                problems.append(f"summary mentions something not in the profile: {token}")
-    return problems
-
-
-def render(resume_key: str, spec, bank: dict, latex_dir: Path | None = None) -> str:
-    latex_dir = latex_dir or LATEX_DIR
-    template = (latex_dir / f"{resume_key}.tex.tmpl").read_text(encoding="utf-8")
-    meta = json.loads((latex_dir / f"{resume_key}.meta.json").read_text(encoding="utf-8"))
-    chosen = {}
-    for bid in spec.bullet_ids:
-        chosen.setdefault(bank[bid]["section"], []).append(bid)
-    for sid, default_ids in meta["defaults"].items():
-        ids = chosen.get(sid) or default_ids          # a section Claude didn't touch keeps its bullets
-        items = "\n".join(f"    \\resumeItem{{{bank[b]['text']}}}" for b in ids)
-        template = template.replace(f"%%BULLETS:{sid}%%", items)
-    plain = [[latex_to_markup(x) for x in g["items"]] for g in skill_groups(meta)]
-    template = fill_skills(template, order_skills(plain, list(spec.skills_first)))
-    return template.replace("%%SUMMARY%%", escape(spec.summary))
+def load_extra(path: Path | None = None) -> dict:
+    """Extra bullets you approved: a list of {id, section, text, approved}. Anything not marked
+    `approved: true` is left out, so an unread bullet never reaches a resume. 'from' is empty: an
+    extra fits every version of its project."""
+    path = path or EXTRA
+    try:
+        entries = yaml.safe_load(path.read_text(encoding="utf-8")) if path.exists() else []
+    except yaml.YAMLError as e:
+        log.warning("%s ignored, not valid YAML: %s", path.name, str(e)[:200])
+        return {}
+    return {str(e["id"]): {"section": e["section"], "text": markup_to_latex(e["text"].strip()),
+                           "plain": e["text"].replace("**", "").strip(), "from": [], "facts": []}
+            for e in entries or [] if isinstance(e, dict) and e.get("approved") is True
+            and e.get("id") and e.get("section") and isinstance(e.get("text"), str) and e["text"].strip()}
 
 
 def count_pages(pdf: bytes) -> int:
@@ -379,32 +332,3 @@ def compile_tex(tex: str, out_dir: Path, compiler: str, filename: str, timeout: 
     final = out_dir / filename
     pdf.replace(final)
     return final, ""
-
-
-def build(job_key: str, resume_key: str, spec, profile: dict, cfg: dict, out_dir: Path,
-          latex_dir: Path | None = None, bank: dict | None = None, compile_fn=None) -> dict:
-    """{'status': 'used'|'rejected', 'pdf': path|None, 'problems': [...]}. Never raises."""
-    latex_dir = latex_dir or LATEX_DIR
-    bank = bank if bank is not None else load_bank()
-    if not available(resume_key, latex_dir):
-        return {"status": "rejected", "pdf": None, "problems": [f"no template for {resume_key}"]}
-    meta = json.loads((latex_dir / f"{resume_key}.meta.json").read_text(encoding="utf-8"))
-    problems = check_spec(spec, resume_key, profile, bank, meta)
-    if problems:
-        return {"status": "rejected", "pdf": None, "problems": problems}
-    compiler = compiler_path(cfg)
-    if not compiler:
-        return {"status": "rejected", "pdf": None, "problems": ["no LaTeX compiler (tectonic) found"]}
-    try:
-        tex = render(resume_key, spec, bank, latex_dir)
-        pdf, error = (compile_fn or compile_tex)(tex, out_dir, compiler, cfg["outreach"]["attachment_filename"])
-    except Exception as e:
-        return {"status": "rejected", "pdf": None, "problems": [f"{type(e).__name__}: {e}"[:300]]}
-    if not pdf:
-        return {"status": "rejected", "pdf": None, "problems": [f"compile failed: {error}"]}
-    pages = count_pages(pdf.read_bytes())
-    if pages != 1:
-        return {"status": "rejected", "pdf": None, "problems": [f"{pages} pages (must be exactly 1)"]}
-    (out_dir / "tailoring.json").write_text(json.dumps({"job_key": job_key, "resume_key": resume_key,
-                                                         **spec.model_dump()}, indent=1), encoding="utf-8")
-    return {"status": "used", "pdf": str(pdf), "problems": []}

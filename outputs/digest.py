@@ -114,8 +114,9 @@ def outreach_section(stage: dict | None, live: bool) -> list[str]:
                    f"{_cell(i['company'])}, {_cell(i['title'])}")
     for t in stage.get("tailored", []):
         i = t["item"]
-        out.append(f"- tailored resume for {_cell(i['company'])}: " + (
-            t["pdf"] if t["status"] == "used" else f"rejected ({'; '.join(t['problems'])[:200]}), standard PDF used"))
+        notes = f" ({'; '.join(t['notes'])[:300]})" if t.get("notes") else ""
+        out.append(f"- resume built for {_cell(i['company'])}: " + (
+            t["pdf"] + notes if t["status"] == "used" else f"rejected ({'; '.join(t['problems'])[:200]}), standard PDF used"))
     sync = stage.get("sync") or {}
     if sync:
         out.append(f"- sync: {json.dumps({k: v for k, v in sync.items()}, default=str)[:600]}")
@@ -246,7 +247,8 @@ def _action_line(c: dict) -> str:
     why = _short(i.get("reason"))
     sm = i.get("stack")
     stack_line = f"\n  {sm.summary()}" if sm and sm.summary() else ""
-    return head + (f"\n  {why}" if why else "") + stack_line + (f" [listing]({url})" if url else "")
+    resume = f"\n  {_short(i['resume_note'], 260)}" if i.get("resume_note") else ""
+    return head + (f"\n  {why}" if why else "") + stack_line + resume + (f" [listing]({url})" if url else "")
 
 
 NOTHING_YET = re.compile(r"^Last 7 days: 0 emails sent, 0 drafts discarded, 0 portal applications, 0 drafts")
@@ -418,14 +420,16 @@ def _card(c: dict, links: dict) -> str:
         person = (i.get("people") or [{}])[0]
         detail = f'Connect with {_e(person.get("name"))}' if person.get("name") else "Connect on LinkedIn"
         buttons = _button("Founder's LinkedIn", person.get("linkedin_url")) + _button("Open tracker", links.get("tracker"))
-    buttons += _button("Listing", _job_url(i))
+    buttons += _button("Resume for this job", i.get("resume_link")) + _button("Listing", _job_url(i))
     return (f'<tr><td style="padding:12px 14px;border:1px solid #e0e0e0;border-radius:8px;background:#ffffff">'
             f'<div style="font-size:15px;font-weight:600;color:#202124">{_e(i["company"])} {badge}</div>'
             f'<div style="font-size:14px;color:#3c4043;margin-top:2px">{_e(i["title"])}</div>'
             f'<div style="font-size:13px;color:#5f6368;margin-top:6px">{detail}</div>'
             f'<div style="font-size:13px;color:#5f6368;margin-top:4px">{_e(_short(i.get("reason"), 180))}</div>'
             + (f'<div style="font-size:12px;color:#137333;margin-top:4px">{_e(i["stack"].summary())}</div>'
-               if i.get("stack") and i["stack"].summary() else "") +
+               if i.get("stack") and i["stack"].summary() else "")
+            + (f'<div style="font-size:12px;color:#3c4043;margin-top:4px">{_e(_short(i["resume_note"], 260))}</div>'
+               if i.get("resume_note") else "") +
             f'<div>{buttons}</div></td></tr><tr><td style="height:8px"></td></tr>')
 
 

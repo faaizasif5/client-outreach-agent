@@ -12,13 +12,14 @@ from pathlib import Path
 from db import repo
 from outputs import drafts as gmail_drafts
 from outputs import sheets_tracker as st
-from pipeline import drafter, freshness, schedule, people as people_mod, resume_builder
+from pipeline import drafter, freshness, schedule, people as people_mod, job_resume, resume_builder
 from pipeline import stack as stack_mod
 from pipeline.claude_cli import run_claude
 from schemas.ai_output import FormAnswer
 
 log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parent.parent
+APPLICATIONS = ROOT / "applications"
 TYPE = {"email": "direct_email", "portal": "application_brief", "network": "network_pitch"}
 CAP = {"email": "email_drafts", "portal": "portal_kits", "network": "linkedin_requests"}
 
@@ -171,6 +172,33 @@ def _network_sheet_rows(conn, job: dict, now: datetime, linked: str) -> None:
         st.enqueue(conn, st.NETWORK, row["id"], st.network_row(dict(row), job, linked), now)
 
 
+def resume_choice(job: dict, reason: str | None, tailored: dict | None) -> dict:
+    """{'built', 'resume_note'}: which resume this job gets and why, in plain words for the digest."""
+    why = f": {reason.strip()}" if reason and reason.strip() else ""
+    if tailored and tailored["status"] == "used":
+        return {"built": True, "resume_note": f"Resume built for this job{why}"}
+    name = f"Your {job['resume_key'].replace('_', ' ')} resume"
+    if tailored:
+        return {"built": False, "resume_note": f"{name} (building one failed: {'; '.join(tailored['problems'])[:160]})"}
+    return {"built": False, "resume_note": name + why}
+
+
+def upload_built(conn, google: dict, job_key: str, job: dict, now: datetime) -> str:
+    """A built resume -> its own file on your Drive. Rows are kept in drive_files as job:<job_key>
+    (and folder:job for the folder), apart from the standard resumes. The file keeps its usual name:
+    it is what the company sees when you download it and apply."""
+    api = google["sheets"]
+    row = conn.execute("SELECT file_id FROM drive_files WHERE resume_key='folder:job'").fetchone()
+    folder = row["file_id"] if row else api.create_folder("Job Tracker Resumes (per job)")
+    if not row:
+        conn.execute("INSERT INTO drive_files (resume_key, file_id, uploaded_at) VALUES ('folder:job',?,?)",
+                     (folder, repo.iso(now)))
+    file_id, link = api.upload_pdf(job["resume_path"], Path(job["resume_path"]).name, folder)
+    conn.execute("INSERT OR REPLACE INTO drive_files (resume_key, file_id, link, uploaded_at) VALUES (?,?,?,?)",
+                 (f"job:{job_key}", file_id, link, repo.iso(now)))
+    return link
+
+
 def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetime, run_id: str, http,
               live: bool, google: dict | None = None, report_dir: Path, fetched_sources: set[str],
               claude=run_claude) -> dict:
@@ -217,10 +245,12 @@ def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetim
         if item["route"] == "portal":
             questions = drafter.greenhouse_questions(http, item.get("apply_url")) if http else []
             questions = questions or list(cfg["drafting"]["default_questions"])
-        tailor = (item["route"] != "network" and item["fit_score"] >= cfg["tailoring"]["min_fit"]
+        tailor = (item["route"] != "network" and bool(cfg["tailoring"]["enabled"])
                   and resume_builder.available(item["resume_key"]))
+        asked = item.get("model_resume_key")      # e.g. fde: scored for it, but there is no such PDF
+        angle = asked if asked != item["resume_key"] and (profile["resumes"].get(asked) or {}).get("summary") else None
         targets.append(dict(item, outreach_type=TYPE[item["route"]], form_questions=questions,
-                            pitch_variant=None, people=found, tailor=tailor,
+                            pitch_variant=None, people=found, tailor=tailor, angle=angle,
                             stack=stack_mod.match(f"{item['title']}\n{item.get('description') or ''}", profile, cfg)))
 
     # LinkedIn requests go out without a note (free-tier limit), so there is no note budget: each
@@ -254,8 +284,8 @@ def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetim
         tailored = None
         if d.tailored:   # spec 11a: any failed check -> the standard PDF is attached instead
             out_dir = (folder / "tailored" / f"{n:02d}-{_slug(job['company'])}" if not live
-                       else ROOT / "applications" / _slug(key))
-            tailored = resume_builder.build(key, job["resume_key"], d.tailored, profile, cfg, out_dir)
+                       else APPLICATIONS / _slug(key))
+            tailored = job_resume.build(key, job["resume_key"], d.tailored, profile, cfg, out_dir)
             if tailored["status"] == "used":
                 job = dict(job, resume_path=tailored["pdf"])
             if live:
@@ -264,6 +294,8 @@ def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetim
                              (key, job["resume_key"], d.tailored.model_dump_json(), tailored["pdf"],
                               tailored["status"], json.dumps(tailored["problems"]), repo.iso(now)))
             out.setdefault("tailored", []).append({"item": job, **tailored})
+        if job["route"] != "network":
+            job = dict(job, **resume_choice(job, d.resume_reason, tailored))
         meta = {"route": job["route"], "pitch_variant": job["pitch_variant"], "resume_key": job["resume_key"],
                 "resume_path": job["resume_path"], "attachment": cfg["outreach"]["attachment_filename"],
                 "band": job["band"], "fit": job["fit_score"], "listing_url": _listing_url(job),
@@ -293,13 +325,19 @@ def run_stage(conn, cfg: dict, profile: dict, items: list[dict], *, now: datetim
                                              resume_pdf_path=job["resume_path"])
             if app_id is None:
                 continue
+            if job["built"]:
+                try:        # you upload this one yourself: the tracker must link it, not the standard PDF
+                    job["resume_link"] = upload_built(conn, google, key, job, now)
+                except Exception as e:
+                    out["errors"].append(f"resume for {job['company']} not uploaded to Drive ({type(e).__name__}); "
+                                         f"use {job['resume_path']}")
             payload = {**d.model_dump(), "standard_fields": standard}
             conn.execute("UPDATE applications SET draft_json=? WHERE id=?", (json.dumps(payload), app_id))
             app = dict(conn.execute("SELECT * FROM applications WHERE id=?", (app_id,)).fetchone())
             st.enqueue(conn, st.KITS, key, st.kit_row(job, payload["kit"], standard), now)
             st.enqueue(conn, st.APPS, key, st.application_row(
                 job, app, job["fit_score"], " · ".join(x for x in (job["reason"], job["stack"].summary()) if x),
-                (google.get("resume_links") or {}).get(job["resume_key"]),
+                job.get("resume_link") if job["built"] else (google.get("resume_links") or {}).get(job["resume_key"]),
                 "__KIT__"), now)
             out["created"].append({"item": job, "status": "pending"})
             out["kits_created"] += 1

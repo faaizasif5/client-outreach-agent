@@ -233,6 +233,7 @@ candidate/bullets.yaml
 candidate/projects.yaml
 candidate/projects.yaml.bak
 candidate/studio_bullets.yaml
+candidate/extra_bullets.yaml
 snapshots/
 applications/
 logs/

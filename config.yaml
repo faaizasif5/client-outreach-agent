@@ -283,7 +283,7 @@ stats:
   weekday: 0                   # Monday (your local time, profile utc_offset_hours): weekly stats in the digest
   stretch_flag_sent: 40        # flag a stretch sub-bucket with this many sends and no positive replies
 tailoring:
-  min_fit: 80                  # spec 11a: tailored resumes for top matches only
+  enabled: true                # spec 11a: every email/portal job may get its own resume; false = standard PDFs only
   compiler: tools/tectonic/tectonic.exe
 studio:                        # spec 11b: the manual resume studio (main.py studio); not the pipeline
   model: sonnet                # starting point for a job, and Ask Claude revisions
@@ -364,6 +364,7 @@ stack:
     vector search: ['pgvector', 'pinecone', 'vector (database|db|search)']
     ai agents: ['ai[- ]agents?', 'agentic(?! coding)']
     langchain: ['langchain']
+    langgraph: ['lang ?graph']
     claude code: ['claude code', 'agentic coding']
     go: ['golang', '(?-i:\bGo\b)(?=\s*(,|/|\)|and\b|or\b))', '(?<=\w[ (/])(?-i:Go\b)']   # capital "Go" mid-sentence
     rust: ['\brust\b']
@@ -383,6 +384,7 @@ stack:
     pytorch: ['pytorch']
     tensorflow: ['tensorflow']
     firebase: ['firebase']
+    supabase: ['supabase']
     mapbox: ['mapbox']
   mention_max: 4               # technologies from their stack the message should lean on
   max_unasked: 2               # technologies a draft may name that the listing didn't ask for

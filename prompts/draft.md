@@ -64,8 +64,8 @@ this company and never reuse a sentence from the examples below. 90-130 words in
      give it in the body in plain words; never echo the listing's own phrasing back. No "short
      call?" as a reflex.
   8. "Best," and on the next line the candidate's name, exactly "{candidate_name}".
-- For resume "fde": in part 4, connect a client-facing fact from the candidate section (if there is
-  one) to the hook.
+- For resume or angle "fde" (forward deployed, customer-facing roles): in part 4, connect a
+  client-facing fact from the candidate section (if there is one) to the hook.
 - The tone to aim for (paraphrase, never copy): "I came across <company> and found what you're
   building interesting." / "I'm a <role> with <years> years building <what>, mainly in <2-3 from
   mention>." / "Recently I built <one candidate fact, plainly>." / "I also use Claude Code daily in
@@ -109,19 +109,33 @@ project names, no jargon ("B2B", "contractor alternative", "leverage"), no list 
 vary the wording from job to job. Write "{{first_name}}" wherever the person's first name goes;
 code fills in each person's own name. Never invent facts about the person or company.
 
-tailored resume (only when the job says "tailor: yes"; otherwise set "tailored" to null):
-- "tailored": {{"resume_key": <the job's resume>, "summary": max 3 sentences using only candidate
-  facts and skills, "bullet_ids": ordered IDs from the BULLET BANK for that resume (most relevant
-  first; pick per section, never invent IDs), "skills_first": up to 8 skills from the candidate's
-  skill lists that matter most for this listing}}.
-- No numbers, companies or technologies in the summary that are not in the candidate section.
+resume (every job with "tailor: yes"; otherwise set "resume_reason" and "tailored" to null):
+decide whether the standard resume already shows the candidate's most relevant work for this
+listing, or whether one built for the job would clearly show more of it. The resume choice never
+changes the email or kit rules above.
+- "resume_reason": one short plain sentence for the candidate, at most 20 words: why the standard
+  resume is enough, or what the built one leads with.
+- Standard is enough: set "tailored" to null. Don't build one just to reorder a few skills.
+- Otherwise "tailored": {{"resume_key": <the job's resume>, "summary": max 3 sentences, within the
+  length given in the BULLET BANK, using only candidate facts and skills, "projects": the project
+  names to show (at least 2, only from that resume's "projects on it" and "can be added" lists;
+  leave out the least relevant when you add one), "bullet_ids": IDs from that resume's BULLET BANK,
+  the most relevant for this listing first (about as many as fit; at least one per project shown;
+  never two that say the same thing; never invent IDs), "skills_first": up to 8 skills from the
+  candidate's skill lists that matter most for this listing}}.
+- With an "angle" line, the built resume leads with that angle (its summary is in the CANDIDATE
+  section): for "fde", work done directly with clients first.
+- No numbers, companies or technologies in the summary that are not in the candidate section, and
+  nothing about location, work authorization or visas.
 
 Output: ONLY a JSON object, no prose, no code fences:
 {{"results": [{{"job_key": "...", "outreach_type": "direct_email|application_brief",
 "subject": "..." or null, "hook": "verbatim listing phrase (direct_email) or null", "body": "...",
 "kit": null or {{"cover_note": "...",
 "form_answers": [{{"question": "...", "answer": "..."}}]}}, "network": null or
-{{"connection_note": null, "after_accept_message": "..."}}}}]}}
+{{"connection_note": null, "after_accept_message": "..."}}, "resume_reason": "..." or null,
+"tailored": null or {{"resume_key": "...", "summary": "...", "projects": ["..."],
+"bullet_ids": ["..."], "skills_first": ["..."]}}}}]}}
 Return exactly one result per job below, with the outreach_type given for that job.
 
 CANDIDATE

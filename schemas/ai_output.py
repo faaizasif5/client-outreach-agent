@@ -82,7 +82,13 @@ class Draft(BaseModel):
     body: str = Field(default="", max_length=2000)
     kit: Kit | None = None
     network: NetworkNote | None = None
+    resume_reason: str | None = None      # why the standard resume is enough, or what the built one leads with
     tailored: "TailoredResume | None" = None
+
+    @field_validator("resume_reason", mode="before")
+    @classmethod
+    def short_reason(cls, v):
+        return str(v)[:200] if v else None
 
 
 class DraftBatch(BaseModel):
@@ -100,9 +106,16 @@ class DraftBatch(BaseModel):
 class TailoredResume(BaseModel):
     """Spec 11a: Claude picks, code renders. Never free-form LaTeX."""
     resume_key: ResumeKey
-    summary: str = Field(min_length=1, max_length=600)          # max 3 sentences (checked in code)
-    bullet_ids: list[str] = Field(min_length=1, max_length=20)  # ordered, from the bullet bank
-    skills_first: list[str] = Field(default_factory=list, max_length=8)
+    summary: str = Field(min_length=1)                          # max 3 sentences (checked in code)
+    projects: list[str] = Field(default_factory=list)           # which projects it shows
+    bullet_ids: list[str] = Field(default_factory=list)         # most relevant first, from the bullet bank
+    skills_first: list[str] = Field(default_factory=list)
+
+    @field_validator("projects", "bullet_ids", "skills_first", mode="before")
+    @classmethod
+    def cut_long_lists(cls, v, info):   # one long list must not fail the whole drafting call
+        return (v or [])[:30 if info.field_name == "bullet_ids" else 8] if isinstance(v, list | None) else v
+
 Draft.model_rebuild()
 
 

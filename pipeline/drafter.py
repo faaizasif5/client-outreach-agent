@@ -8,7 +8,7 @@ import re
 from pathlib import Path
 
 from pipeline.claude_cli import ClaudeError, run_claude
-from schemas.ai_output import DraftBatch
+from schemas.ai_output import DraftBatch, ResumeKey
 
 ROOT = Path(__file__).resolve().parent.parent
 PROMPT_FILE = ROOT / "prompts" / "draft.md"
@@ -25,9 +25,11 @@ US_AUTH_CLAIM = re.compile(
     rf"(based|located|living|residing|reside|relocat\w*) in the {US})\b", re.I)
 NEGATED = re.compile(r"\bnot\b|n't\b|\bnever\b", re.I)
 # The agent's own judgments must never reach a company: fit/match scores, "scored 85", "92/100", its
-# evidence lines and the shortlist. Plain words from your facts ("automated scoring") are fine.
+# evidence lines and the shortlist. Plain words from your facts ("automated scoring") are fine, and so
+# are "evidence" and "shortlist" when the listing uses them (a legal or recruiting product).
 SCORE_LEAK = re.compile(r"\b(fit|match|matching|my|your|our|job|role)[ _-]?scores?\b|\bscored? (of )?\d|\b\d{1,3} ?/ ?100\b"
-                        r"|\bevidence\b|\bshortlist", re.I)
+                        r"|\bevidence\s*(:|[-\u2013\u2014]\s)|\b(my|your|the|our) shortlist\b", re.I)
+LISTING_WORDS = re.compile(r"\bevidence\b|\bshortlist", re.I)
 RATE = re.compile(r"[$€£]\s?\d|\b\d+\s?(usd|eur|gbp|/hr|/hour|per hour|an hour|k/yr|k per year)\b", re.I)
 COST = re.compile(r"\bcost[- ]?effective\b|\baffordable\b|\bcheaper\b|\blower[- ]cost\b|\bsav(e|ings) on cost", re.I)
 TRIAL = re.compile(r"\b(paid )?trial\b", re.I)
@@ -86,6 +88,7 @@ def job_block(job: dict, description_chars: int) -> str:
             f"Title: {job['title']}\nLocation: {job.get('location_text') or ''}\n"
             + (f"Form questions:\n{questions}\n" if questions else "")
             + f"network: {job.get('network_mode', 'none')}\n"
+            + (f"angle: {job['angle']}\n" if job.get("angle") else "")
             + f"tailor: {'yes' if job.get('tailor') else 'no'}\n"
             + _stack_lines(job.get("stack"))
             + "".join(f"person: {p['name']} ({p.get('title') or 'unknown title'})\n" for p in job.get("people") or [])
@@ -106,12 +109,14 @@ def build_prompt(jobs: list[dict], profile: dict, cfg: dict) -> str:
     # One shared facts block per resume key in use, so each job sees the right highlights.
     keys = sorted({j["resume_key"] for j in jobs})
     candidate = "\n\n".join(f"[resume {k}]\n{candidate_facts(profile, k)}" for k in keys)
+    for angle in sorted({j["angle"] for j in jobs if j.get("angle")}):
+        candidate += f"\n\n[angle {angle}]\n{profile['resumes'][angle]['summary']}"
     tailor_keys = sorted({j["resume_key"] for j in jobs if j.get("tailor")})
     if tailor_keys:
-        from pipeline import resume_builder
+        from pipeline import job_resume, resume_builder
         bank = resume_builder.load_bank()
         candidate += "\n\nBULLET BANK (pre-approved; for tailored resumes pick IDs only)\n" + "\n".join(
-            f"[resume {k}]\n{resume_builder.bank_for_prompt(k, bank=bank)}" for k in tailor_keys)
+            f"[resume {k}]\n{job_resume.bank_for_prompt(k, bank=bank)}" for k in tailor_keys)
     return template.format(overlap=profile["availability"]["us_overlap_hours"], trial=trial,
                            country=profile["country"],
                            candidate=candidate, candidate_name=profile["name"],
@@ -272,8 +277,10 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
                                                   d.network.after_accept_message or "", re.I):
         problems.append("LinkedIn message should open a conversation, not ask for a call")
 
-    if d.tailored and (not job.get("tailor") or d.tailored.resume_key.value != job["resume_key"]):
-        d.tailored = None                       # code decides which jobs get a tailored resume
+    if d.tailored and not job.get("tailor"):
+        d.tailored = None                       # code decides which jobs may get their own resume...
+    if d.tailored:
+        d.tailored.resume_key = ResumeKey(job["resume_key"])       # ...and which one it starts from
     if mode == "none":
         d.network = None
     texts = [d.subject or "", d.body]
@@ -295,7 +302,8 @@ def validate_draft(d, job: dict, profile: dict, cfg: dict) -> list[str]:
     for m in US_AUTH_CLAIM.finditer(text):
         if not NEGATED.search(m.group(0)):
             problems.append(f"implies US work authorization/residence: '{m.group(0)}'")
-    if SCORE_LEAK.search(text):
+    listing = f"{job.get('title', '')} {job.get('description', '')}".lower()
+    if SCORE_LEAK.search(text) or any(w.lower() not in listing for w in LISTING_WORDS.findall(text)):
         problems.append("mentions scores/evidence")
     if EMPLOYER_TYPE.search(text):
         problems.append("describes the employer's business (services company, agency, outsourcing): "

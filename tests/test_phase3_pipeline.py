@@ -14,13 +14,14 @@ from tests.test_pipeline import FakeClaude, fixture_fetchers
 
 
 @pytest.fixture
-def templates(tmp_path, profile, monkeypatch):
+def templates(env, tmp_path, profile, monkeypatch):
     d = tmp_path / "latex"
     d.mkdir()
     shutil.copy(FIXTURES / "resume_fixture.tex", d / "fullstack.tex")
     monkeypatch.setattr(rb, "LATEX_DIR", d)
     monkeypatch.setattr(rb, "BULLETS", tmp_path / "bullets.yaml")
     rb.build_templates(profile=profile)
+    profile["resumes"]["fde"].pop("file")          # as in real life: forward deployed jobs start from fullstack
     return d
 
 
@@ -36,54 +37,98 @@ def fake_compiler(monkeypatch, pages=1):
     monkeypatch.setattr(rb, "compile_tex", compile_fn)
 
 
-def test_top_matches_get_tailored_resume_attached(env, templates, monkeypatch):
+def portal_links(google):
+    """{job_key: resume cell} of the Applications tab."""
+    from outputs import sheets_tracker as st
+    col = st.HEADERS[st.APPS].index("Resume")
+    return {r[0]: r[col] for r in google["sheets"].tabs[st.APPS][1:]}
+
+
+@pytest.mark.parametrize("fit", [85, 75])          # any fit that gets outreach, not only top matches
+def test_built_resume_is_attached_and_linked(env, templates, monkeypatch, fit):
     conn = env[0]
     fake_compiler(monkeypatch)
     google = live_google()
-    claude = FakeClaude(fit=85)
+    claude = FakeClaude(fit=fit)
     result = run(env, claude, live=True, google=google)
     prompt = claude.draft_prompts[0]
     assert re.search(r"^tailor: yes$", prompt, re.M) and "BULLET BANK" in prompt
+    assert re.search(r"^angle: fde$", prompt, re.M)
     rows = conn.execute("SELECT * FROM tailored_resumes").fetchall()
     assert rows and all(r["status"] == "used" for r in rows), [r["problems"] for r in rows]
-    for r in rows:
-        assert r["pdf_path"].endswith("Resume.pdf")
-        spec = json.loads(r["spec_json"])
-        assert spec["resume_key"] == "fullstack" and spec["skills_first"] == ["Django"]
-    # the email draft carries the tailored PDF, not the standard one
-    tailored_paths = {r["job_key"]: r["pdf_path"] for r in rows}
-    for app in conn.execute("SELECT * FROM applications WHERE outreach_type='direct_email'").fetchall():
-        if app["job_key"] in tailored_paths:
-            assert app["resume_pdf_path"] == tailored_paths[app["job_key"]]
-    assert result["outreach"]["tailored"]
+    paths = {r["job_key"]: r["pdf_path"] for r in rows}
+    apps = conn.execute("SELECT * FROM applications").fetchall()
+    assert {a["outreach_type"] for a in apps} == {"direct_email", "application_brief"}
+    for app in apps:                                # the email draft carries the built PDF, not the standard one
+        assert app["resume_pdf_path"] == paths[app["job_key"]] and app["resume_pdf_path"].endswith("Resume.pdf")
+    kits = [a for a in apps if a["outreach_type"] == "application_brief"]
+    assert len(google["sheets"].uploads) == len(kits)          # emails have it attached already
+    assert set(google["sheets"].uploads) == {"Alex_Example_Resume.pdf"}    # the usual name, never the company's
+    for key, cell in portal_links(google).items():
+        assert "built for this job" in cell and "drive.test/built" in cell
+    from outputs import digest
+    notes = [c["item"]["resume_note"] for c in result["outreach"]["created"] if c["item"]["route"] != "network"]
+    assert notes and all(n == "Resume built for this job: Leads with Django work" for n in notes)
+    ctx = {"date": "2026-10-24", "live": True, "outreach": result["outreach"]}
+    assert "Resume built for this job: Leads with Django work" in digest.render_digest(ctx)
+    html = digest.render_digest_html(ctx)
+    assert "Leads with Django work" in html and "https://drive.test/built" in html
+    # a recreated tracker still links the built resume
+    from outputs import sheets_tracker as st
+    links = {r["resume_key"]: r["link"] for r in conn.execute("SELECT * FROM drive_files")}
+    rebuilt = [row for tab, _, row in st.rebuild_rows(conn, links) if tab == st.APPS]
+    assert rebuilt and all("drive.test/built" in row[st.HEADERS[st.APPS].index("Resume")] for row in rebuilt)
+    # ...and update-resumes leaves it alone
+    assert main.update_resumes(conn, env[2], google["sheets"], NOW) == "Updated on Drive: none."
 
 
-def test_invented_summary_rejected_standard_pdf_used(env, templates, monkeypatch):
-    conn = env[0]
+def test_drive_upload_failure_keeps_the_application(env, templates, monkeypatch):
     fake_compiler(monkeypatch)
-    claude = FakeClaude(fit=85)
-    claude.tailor_summary = "Engineer who scaled Google search to 900 million users."
-    run(env, claude, live=True, google=live_google())
-    rows = conn.execute("SELECT * FROM tailored_resumes").fetchall()
-    assert rows and all(r["status"] == "rejected" for r in rows)
-    assert any("not in profile" in p or "not in the profile" in p for r in rows for p in json.loads(r["problems"]))
-    standard = {a["resume_pdf_path"] for a in conn.execute("SELECT resume_pdf_path FROM applications")}
-    assert not any("Resume.pdf" in (p or "") for p in standard)
+    google = live_google()
+    google["resume_links"] = {"fullstack": "https://drive.test/standard"}
+    monkeypatch.setattr(google["sheets"], "upload_pdf", lambda *a: 1 / 0)
+    result = run(env, FakeClaude(), live=True, google=google)
+    assert result["outreach"]["kits_created"] and any("not uploaded to Drive" in e for e in result["outreach"]["errors"])
+    for cell in portal_links(google).values():      # no link beats a link to the wrong resume
+        assert "standard" not in cell and "built for this job" in cell
 
 
-def test_two_page_tailored_resume_rejected(env, templates, monkeypatch):
+def test_standard_resume_when_claude_says_it_is_enough(env, templates, monkeypatch):
+    fake_compiler(monkeypatch)
+    claude = FakeClaude()
+    claude.tailor_summary = None
+    result = run(env, claude, live=True, google=live_google())
+    assert env[0].execute("SELECT COUNT(*) FROM tailored_resumes").fetchone()[0] == 0
+    assert all(c["item"]["resume_note"] == "Your fullstack resume: Already leads with Django work"
+               for c in result["outreach"]["created"] if c["item"]["route"] != "network")
+
+
+def test_two_page_resume_rejected_standard_pdf_used(env, templates, monkeypatch):
     fake_compiler(monkeypatch, pages=2)
-    run(env, FakeClaude(fit=85), live=True, google=live_google())
+    result = run(env, FakeClaude(), live=True, google=live_google())
     rows = env[0].execute("SELECT problems FROM tailored_resumes").fetchall()
     assert rows and all("2 pages" in r["problems"] for r in rows)
+    standard = {a["resume_pdf_path"] for a in env[0].execute("SELECT resume_pdf_path FROM applications")}
+    assert standard and not any("Resume.pdf" in (p or "") for p in standard)
+    assert any("building one failed: 2 pages" in c["item"].get("resume_note", "") for c in result["outreach"]["created"])
 
 
-def test_below_80_not_tailored(env, templates, monkeypatch):
-    fake_compiler(monkeypatch)
-    claude = FakeClaude(fit=75)
+def test_switched_off_in_config(env, templates, monkeypatch):
+    env[1]["tailoring"]["enabled"] = False
+    claude = FakeClaude()
     run(env, claude, live=True, google=live_google())
     assert not re.search(r"^tailor: yes$", claude.draft_prompts[0], re.M)
     assert env[0].execute("SELECT COUNT(*) FROM tailored_resumes").fetchone()[0] == 0
+
+
+def test_forward_deployed_job_without_its_own_pdf_keeps_the_angle(profile, cfg, templates):
+    from pipeline import drafter
+    job = {"job_key": "k1", "outreach_type": "direct_email", "bucket": "eligible", "resume_key": "fullstack",
+           "company": "Acme", "title": "Forward Deployed Engineer", "tailor": True, "angle": "fde"}
+    prompt = drafter.build_prompt([job], profile, cfg)
+    assert "\nangle: fde\n" in prompt and "[angle fde]\nFull-stack engineer who works directly with client teams." in prompt
+    del job["angle"]
+    assert "[angle fde]" not in drafter.build_prompt([job], profile, cfg)
 
 
 def test_yc_jobs_flow_through_gate_and_founders_route_to_network(env, tmp_path, monkeypatch):

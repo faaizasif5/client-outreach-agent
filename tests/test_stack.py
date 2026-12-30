@@ -15,6 +15,7 @@ from pipeline import stack
     ("React Native mobile app", ["react native"]),
     ("Django REST Framework APIs and RESTful APIs", ["django rest framework", "rest apis"]),
     ("agentic coding with Claude Code", ["claude code"]),
+    ("LangGraph and LangChain on Supabase", ["langgraph", "langchain", "supabase"]),
 ])
 def test_extract(cfg, text, expected):
     assert stack.extract(text, cfg) == expected
